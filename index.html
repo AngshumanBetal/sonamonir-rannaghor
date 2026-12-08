@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FOOD BILL</title>
+</head>
+<body>
+    <h1>meal bill calculator</h1>
+    <input type="number" id = "price" value = "0">
+    <button type="button" id="add_1">add</button>
+    <p id="total_1">Totla amount 0</p>
+
+
+
+    <label for="Dish">Choose the Dish</label>
+    <select name="Dish" id="Dish">
+        <option value="সবজি ভাত">সবজি ভাত</option>
+        <option value="মাছ ভাত">মাছ ভাত</option>
+        <option value="মাংস ভাত">মাংস ভাত</option>
+    </select>
+
+
+    <script>
+        const addButton = document.getElementById('add_1');
+        const total = document.getElementById('total_1');
+        addButton.onclick = function () {
+            const price = Number(document.getElementById('price').value);
+            total.textContent = 'Total Amount: ₹' + (55 + price);
+        };
+
+       
+    </script>
+</body>
+</html>
