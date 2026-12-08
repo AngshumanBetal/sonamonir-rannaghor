@@ -21,7 +21,7 @@ Save the price with each meal entry when it is recorded. If a dish goes from ₹
 
 ## Tech stack and local preview
 
-The prototype uses **HTML and vanilla JavaScript**. No backend or build step is needed for the current calculator. The app files are not in this repository yet; if you have the local prototype, open its `index.html` in a browser to try it.
+The prototype uses **HTML and vanilla JavaScript**. No backend or build step is needed for the current calculator. Clone or download this repository, then open `index.html` in a browser to try the calculator. `menu.html` is currently a placeholder, with an Add button but no menu management logic yet.
 
 ## Test data
 
