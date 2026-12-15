@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Access Denied — Sonamonir Rannaghor{% endblock %}
+
+{% block content %}
+<section class="error-card text-center">
+  <span class="material-symbols-outlined text-4xl text-light-secondary mb-2" aria-hidden="true">gpp_maybe</span>
+  <p class="eyebrow">403 Forbidden</p>
+  <h1>Access Denied</h1>
+  <p class="muted">
+    Your account does not have permission to open this page.
+  </p>
+  <div class="error-actions">
+    {% if user and user['role'] == 'customer' %}
+      <a class="btn btn-primary" href="{{ url_for('customer_dashboard') }}">Go to Customer Dashboard</a>
+    {% elif user and user['role'] == 'manager' %}
+      <a class="btn btn-secondary" href="{{ url_for('manager_dashboard') }}">Go to Manager Dashboard</a>
+    {% else %}
+      <a class="btn btn-primary" href="{{ url_for('index') }}">Back to Login</a>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

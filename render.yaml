@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: sonamonir-rannaghor
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --preload --bind 0.0.0.0:$PORT --workers 1 --threads 4
+    healthCheckPath: /healthz
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: FLASK_SECRET_KEY
+        generateValue: true
+      - key: SONAMONIR_SHEET_ID
+        value: 1h5aA2q0G2FCrcGvm6Ig60WV30XGFSrVLn1QilwV5lv8
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false

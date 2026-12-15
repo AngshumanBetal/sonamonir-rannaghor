@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% block title %}Sonamonir Rannaghor — Welcome &amp; Role Selection{% endblock %}
+
+{% block content %}
+<div class="flex flex-col gap-10">
+  <!-- Hero & Role Selection -->
+  <section aria-labelledby="welcome-heading" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-2xl p-6 md:p-8 shadow-sm">
+    <div class="max-w-2xl mx-auto text-center flex flex-col items-center gap-4">
+      <!-- Subtle Bengali Alpana Divider Motif -->
+      <svg class="w-24 h-6 text-light-secondary/80" viewBox="0 0 120 28" fill="none" aria-hidden="true">
+        <path d="M8 14H42M78 14H112" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"></path>
+        <path d="M60 4C63 9 67 11 72 14C67 17 63 19 60 24C57 19 53 17 48 14C53 11 57 9 60 4Z" stroke="currentColor" stroke-width="1.4"></path>
+        <circle cx="60" cy="14" r="2.2" fill="currentColor"></circle>
+        <circle cx="38" cy="14" r="1.5" fill="currentColor"></circle>
+        <circle cx="82" cy="14" r="1.5" fill="currentColor"></circle>
+      </svg>
+
+      <div class="flex flex-col gap-1">
+        <h1 id="welcome-heading" class="font-display text-3xl md:text-[44px] md:leading-[50px] font-bold tracking-tight text-light-primary">
+          Sonamonir Rannaghor
+        </h1>
+        <p class="font-bengali text-xl font-semibold text-light-secondary" lang="bn">
+          সোনামণি রান্নাঘর
+        </p>
+      </div>
+
+      <p class="font-body text-base text-light-on-surface-variant max-w-prose">
+        Welcome to our family-run Bengali tiffin and monthly meal khata portal. Sign in with your assigned account to place daily meal orders or manage kitchen records.
+      </p>
+
+      <!-- Two Equally Prominent Login Buttons -->
+      <div class="w-full max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+        <button
+          type="button"
+          id="btn-customer-login"
+          class="portal-btn w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-light-primary text-light-on-primary font-label text-sm font-bold transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 {% if active_form == 'customer' %}is-active{% endif %}"
+          data-target="customer"
+          aria-expanded="{{ 'true' if active_form == 'customer' else 'false' }}"
+        >
+          <span class="material-symbols-outlined text-base" aria-hidden="true">person</span>
+          <span>Customer Login</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-manager-login"
+          class="portal-btn w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-light-primary text-light-on-primary font-label text-sm font-bold transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 {% if active_form == 'manager' %}is-active{% endif %}"
+          data-target="manager"
+          aria-expanded="{{ 'true' if active_form == 'manager' else 'false' }}"
+        >
+          <span class="material-symbols-outlined text-base" aria-hidden="true">admin_panel_settings</span>
+          <span>Manager Login</span>
+        </button>
+      </div>
+
+      <div class="w-full max-w-xl">
+        <form
+          id="customer-login-form"
+          class="login-card {% if active_form != 'customer' %}is-hidden{% endif %}"
+          method="post"
+          action="{{ url_for('customer_login') }}"
+        >
+          <div class="login-card-header">
+            <h2>Customer Login</h2>
+            <span class="role-badge role-customer">Customer</span>
+          </div>
+          <div class="form-group">
+            <label for="customer-username">Username</label>
+            <input
+              id="customer-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              placeholder="e.g. jeet, partha, pallav"
+              required
+            >
+          </div>
+          <div class="form-group">
+            <label for="customer-password">Password</label>
+            <input
+              id="customer-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Enter password"
+              required
+            >
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Sign in as Customer</button>
+          <div class="demo-hint">
+            <span>Quick fill member:</span>
+            <div class="quick-login-chips">
+              {% for uname in ['jeet', 'partha', 'pallav', 'hemanta', 'sayan', 'customer'] %}
+                <button type="button" class="quick-user-chip" data-user="{{ uname }}">{{ uname }}</button>
+              {% endfor %}
+            </div>
+            <small>Password for each is <code>&lt;username&gt;123</code></small>
+          </div>
+        </form>
+
+        <form
+          id="manager-login-form"
+          class="login-card {% if active_form != 'manager' %}is-hidden{% endif %}"
+          method="post"
+          action="{{ url_for('manager_login') }}"
+        >
+          <div class="login-card-header">
+            <h2>Manager Login</h2>
+            <span class="role-badge role-manager">Manager</span>
+          </div>
+          <div class="form-group">
+            <label for="manager-username">Username</label>
+            <input
+              id="manager-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              placeholder="Enter manager username"
+              required
+            >
+          </div>
+          <div class="form-group">
+            <label for="manager-password">Password</label>
+            <input
+              id="manager-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Enter password"
+              required
+            >
+          </div>
+          <button type="submit" class="btn btn-secondary btn-block">Sign in as Manager</button>
+          <p class="demo-hint">
+            Demo Manager: <code>manager</code> / <code>manager123</code>
+          </p>
+        </form>
+      </div>
+
+      <p class="font-body text-xs text-light-on-surface-variant">
+        Members-only kitchen access. Contact the kitchen manager for account credentials.
+      </p>
+    </div>
+  </section>
+
+  <!-- Secondary Preview: Popular Tiffin Dishes -->
+  <section aria-labelledby="tiffin-preview-heading" class="flex flex-col gap-4">
+    <div class="flex items-baseline justify-between gap-4 border-b border-light-outline-variant/60 pb-2 flex-wrap">
+      <h2 id="tiffin-preview-heading" class="font-headline text-2xl font-semibold text-light-on-surface">
+        Popular Tiffin Dishes
+      </h2>
+      <span class="font-body text-xs text-light-on-surface-variant">
+        Sample home-cooked menu items
+      </span>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+      <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl overflow-hidden flex flex-col">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBzhWG-mUJy7DPKHNN3dcOUvuVD-fAs6N_htyr4M5CAwD_0YXOXZ5oKCGvlFM8HTMBtbwe5zK5_78yGwmCXdT_Akj-zS6Y5bV2ysKI29NrGm9RTen0Av1tKKs4mMTi2PSHBDWxVZJYWNzBilnUR-hMn_WB8lTxit9HbmlLb2xKWbmmQjzewi6Bl27VQC_bA85l73OTqt153uX8waMexZk_gWqqk7RFF3Ya6i6oOhAMkG8BW5rS5lXpy" alt="Luchi and Alur Dom served in a small bowl" class="w-full h-40 object-cover">
+        <div class="p-4 flex flex-col gap-1 flex-1">
+          <header class="flex items-baseline justify-between gap-2">
+            <h3 class="font-title text-base font-bold text-light-on-surface">Luchi &amp; Alur Dom</h3>
+            <span class="font-label text-sm font-bold text-light-primary tabular-nums">₹65</span>
+          </header>
+          <p class="font-body text-xs text-light-on-surface-variant">Morning tiffin — 4 soft luchi with slow-cooked baby potato curry.</p>
+        </div>
+      </article>
+
+      <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl overflow-hidden flex flex-col">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDLU7biX5BOwvQXYm-FOC0csCDvir3_7FQkJYBGKCb8Ou-WZduSTlxeWofLjsZVqPGOYuGbuBf9XcXUEIKBFJ2woSnDIW_QQnQiZEhhFWc-3Ddqh-9rrCxlWaReMYKrxq5kYmF8UsnahO48UXB8lgQeQLsaGWWJTaV1PXrk73mb9xTft7Bx01_iOrwLXw1uQAeKsPh8yNkn-XLdWO9bBeN-FNEfWFVDuH9kJlUbMLvOpdWDWwR74QzJxQ" alt="Rohu Macher Jhol with steamed rice and lime" class="w-full h-40 object-cover">
+        <div class="p-4 flex flex-col gap-1 flex-1">
+          <header class="flex items-baseline justify-between gap-2">
+            <h3 class="font-title text-base font-bold text-light-on-surface">Rohu Macher Jhol &amp; Rice</h3>
+            <span class="font-label text-sm font-bold text-light-primary tabular-nums">₹115</span>
+          </header>
+          <p class="font-body text-xs text-light-on-surface-variant">Noon meal — Homestyle rohu curry, steamed rice, and moong dal.</p>
+        </div>
+      </article>
+
+      <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl overflow-hidden flex flex-col">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrB0SBbPWe-WPEYGt3fLax800cHKfKYkOV985nOVxcEz3rrsM2e5HqYwyu5XmLLiGDk6yAnF5m0MRnq9QwnCQqhUNZnez0I1EynpLAoBZCwshlpN38qQ9gUlkPCMCDts7fJPetHKPatU7WXj5gxN8A4Zn_RVY168qsR5aLeCbEQN8TCIyfIPVtf_-4D2PQ13buK0pEEW2D6c0hC7cgu5_FFhh_bNEOtJ9PKhQQl9LXRcPqtxGZgU3obIAZtZxfWN" alt="Bhoger Khichuri with crispy begun bhaja" class="w-full h-40 object-cover">
+        <div class="p-4 flex flex-col gap-1 flex-1">
+          <header class="flex items-baseline justify-between gap-2">
+            <h3 class="font-title text-base font-bold text-light-on-surface">Khichuri &amp; Begun Bhaja</h3>
+            <span class="font-label text-sm font-bold text-light-primary tabular-nums">₹95</span>
+          </header>
+          <p class="font-body text-xs text-light-on-surface-variant">Night or rainy-day special — Ghee-tempered khichuri with crisp brinjal.</p>
+        </div>
+      </article>
+    </div>
+
+    {% if menu_preview %}
+    <div class="bg-light-surface-container-low border border-light-outline-variant rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <span class="font-title text-sm font-bold text-light-primary">Daily Khata Menu Options:</span>
+      <div class="flex flex-wrap gap-2">
+        {% for item in menu_preview %}
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-xs font-bold text-light-on-surface">
+            <span>{{ item['name'] }}</span>
+            <span class="text-light-secondary">{{ item['price_hint'] }}</span>
+          </span>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<script>
+  (function () {
+    const customerBtn = document.getElementById("btn-customer-login");
+    const managerBtn = document.getElementById("btn-manager-login");
+    const customerForm = document.getElementById("customer-login-form");
+    const managerForm = document.getElementById("manager-login-form");
+    const quickChips = document.querySelectorAll(".quick-user-chip");
+
+    function showForm(role) {
+      const showCustomer = role === "customer";
+      customerForm.classList.toggle("is-hidden", !showCustomer);
+      managerForm.classList.toggle("is-hidden", showCustomer);
+
+      customerBtn.classList.toggle("is-active", showCustomer);
+      managerBtn.classList.toggle("is-active", !showCustomer);
+      customerBtn.setAttribute("aria-expanded", String(showCustomer));
+      managerBtn.setAttribute("aria-expanded", String(!showCustomer));
+
+      const targetInput = showCustomer
+        ? document.getElementById("customer-username")
+        : document.getElementById("manager-username");
+      if (targetInput) targetInput.focus();
+    }
+
+    customerBtn.addEventListener("click", function () {
+      showForm("customer");
+    });
+
+    managerBtn.addEventListener("click", function () {
+      showForm("manager");
+    });
+
+    quickChips.forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        showForm("customer");
+        const uname = chip.getAttribute("data-user") || "";
+        const uInput = document.getElementById("customer-username");
+        const pInput = document.getElementById("customer-password");
+        if (uInput) uInput.value = uname;
+        if (pInput) pInput.value = uname + "123";
+      });
+    });
+  })();
+</script>
+{% endblock %}

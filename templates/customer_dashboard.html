@@ -1,0 +1,352 @@
+{% extends "base.html" %}
+{% block title %}Customer Dashboard — Sonamonir Rannaghor{% endblock %}
+
+{% block content %}
+<section class="dashboard-header dashboard-header-flex">
+  <div>
+    <p class="eyebrow">Customer Portal</p>
+    <h1>Welcome, {{ user['full_name'] }}</h1>
+    <p class="muted">
+      Signed in as <strong>{{ user['username'] }}</strong>. View your monthly orders, select food to order, or ask your personal AI assistant.
+    </p>
+  </div>
+  <nav class="month-pills" aria-label="Filter meals by month">
+    <a href="{{ url_for('customer_dashboard', month='all') }}"
+       class="month-pill {% if selected_month == 'all' %}is-active{% endif %}">All Months</a>
+    {% for m in months %}
+      <a href="{{ url_for('customer_dashboard', month=m['value']) }}"
+         class="month-pill {% if selected_month == m['value'] %}is-active{% endif %}">{{ m['label'] }}</a>
+    {% endfor %}
+  </nav>
+</section>
+
+<!-- Top KPI Summary Strip -->
+<section class="kpi-strip" aria-label="Customer Summary">
+  <div class="kpi-card kpi-accent-primary">
+    <span class="kpi-label">Selected Period Bill</span>
+    <strong class="kpi-value">₹{{ "%.2f"|format(khata['grand_total']) }}</strong>
+    <span class="kpi-sub">{{ khata['days']|length }} active meal day{{ '' if khata['days']|length == 1 else 's' }}</span>
+  </div>
+  <div class="kpi-card kpi-accent-secondary">
+    <span class="kpi-label">Total Paid</span>
+    <strong class="kpi-value">₹{{ "%.2f"|format(total_paid) }}</strong>
+    <span class="kpi-sub">{{ customer_payments|length }} recorded payment{{ '' if customer_payments|length == 1 else 's' }}</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Balance Due / Credit</span>
+    <strong class="kpi-value">₹{{ "%.2f"|format(balance_due if balance_due >= 0 else -balance_due) }}</strong>
+    <span class="kpi-sub">{{ 'Advance credit' if balance_due < 0 else ('Settled' if balance_due == 0 else 'Outstanding due') }}</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">AI Assistant</span>
+    <strong class="kpi-value">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</strong>
+    <span class="kpi-sub">Budget tips, analytics &amp; ordering</span>
+  </div>
+</section>
+
+<!-- Section 1: Order Food -->
+<section class="dash-card khata-section" aria-label="Order Food">
+  <div class="dash-card-head">
+    <div>
+      <h2>1. Select &amp; Order Food</h2>
+      <p class="muted small-text">Tap a dish below or enter a custom item, then choose your meal slot and date.</p>
+    </div>
+    <span class="pill">Order Meal</span>
+  </div>
+
+  <div class="menu-picker" role="group" aria-label="Quick food selection">
+    {% for item in menu_items %}
+      <button type="button" class="menu-pick-btn" data-item="{{ item }}">
+        <span>{{ item }}</span>
+        <small>{{ price_hints.get(item, 'Custom') }}</small>
+      </button>
+    {% endfor %}
+  </div>
+
+  <form method="post" action="{{ url_for('customer_place_order') }}" class="meal-entry-form">
+    <div class="meal-form-grid">
+      <div class="form-group">
+        <label for="order-date">Date</label>
+        <input id="order-date" name="order_date" type="date" value="{{ today_iso }}" required>
+      </div>
+      <div class="form-group">
+        <label for="order-slot">Slot</label>
+        <select id="order-slot" name="slot" required>
+          <option value="morning">Morning</option>
+          <option value="noon" selected>Noon</option>
+          <option value="night">Night</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="order-item">Selected Food</label>
+        <input id="order-item" name="item_name" type="text" list="customer-menu-list" placeholder="Select or type item" required>
+        <datalist id="customer-menu-list">
+          {% for item in menu_items %}
+            <option value="{{ item }}"></option>
+          {% endfor %}
+        </datalist>
+      </div>
+      <div class="form-group">
+        <label for="order-qty">Qty</label>
+        <input id="order-qty" name="quantity" type="number" min="1" max="20" value="1" required>
+      </div>
+      <div class="form-group">
+        <label for="order-notes">Note (Optional)</label>
+        <input id="order-notes" name="notes" type="text" placeholder="Less oil, extra rice...">
+      </div>
+      <div class="form-group meal-submit-wrap">
+        <button type="submit" class="btn btn-primary btn-block">Place Order</button>
+      </div>
+    </div>
+  </form>
+
+  {% if customer_orders %}
+  <div class="orders-sublist">
+    <h3>Recent Placed Orders</h3>
+    <ul class="compact-list">
+      {% for o in customer_orders[:6] %}
+      <li>
+        <span>
+          <strong>#{{ o['id'] }}</strong> · {{ o['display_date'] }}
+          <span class="slot-tag slot-{{ o['slot'] }}">{{ o['slot']|capitalize }}</span>
+          <strong>{{ o['item_name'] }}</strong> ×{{ o['quantity'] }}
+          {% if o['notes'] %}<span class="muted">({{ o['notes'] }})</span>{% endif %}
+        </span>
+        <span class="order-actions-inline">
+          <span class="status-badge status-{{ o['status'] }}">{{ o['status']|capitalize }}</span>
+          {% if o['status'] == 'pending' %}
+          <form method="post" action="{{ url_for('customer_cancel_order', order_id=o['id']) }}" class="inline-form">
+            <button type="submit" class="btn btn-outline btn-xs">Cancel</button>
+          </form>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
+
+<!-- Section 2: Monthly Orders & My Meals -->
+<section class="dash-card khata-section" aria-label="My Meals">
+  <div class="dash-card-head">
+    <div>
+      <h2>2. Monthly Orders &amp; My Meals</h2>
+      <p class="muted small-text">
+        Showing {{ khata['days']|length }} active day{{ '' if khata['days']|length == 1 else 's' }}
+        · Selected Period Total: <strong>₹{{ "%.2f"|format(khata['grand_total']) }}</strong>
+      </p>
+    </div>
+    <span class="pill">Daily Meal Khata</span>
+  </div>
+
+  {% if khata['days'] %}
+  <div class="table-scroll">
+    <table class="khata-table">
+      <thead>
+        <tr>
+          <th class="sticky-col">Date</th>
+          <th>Morning</th>
+          <th>Noon</th>
+          <th>Night</th>
+          <th class="num-col">Day Total ₹</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for day in khata['days'] %}
+          {% set cdata = day['customers'].get(user['full_name']) %}
+          <tr>
+            <td class="sticky-col date-cell">{{ day['display_date'] }}</td>
+            {% for slot_key in ('morning', 'noon', 'night') %}
+              {% set s = cdata['slots'][slot_key] if cdata else {'amount': 0.0, 'item_name': ''} %}
+              <td>
+                {% if s['amount'] > 0 or s['item_name'] %}
+                  <div class="slot-amt">₹{{ "%.2f"|format(s['amount']) }}</div>
+                  {% if s['item_name'] %}
+                    <div class="slot-item">{{ s['item_name'] }}</div>
+                  {% endif %}
+                {% else %}
+                  <span class="dash-empty">–</span>
+                {% endif %}
+              </td>
+            {% endfor %}
+            <td class="num-col total-cell">₹{{ "%.2f"|format(cdata['total'] if cdata else 0) }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th class="sticky-col">Period Total</th>
+          <th>₹{{ "%.2f"|format(khata['slot_totals']['morning']) }}</th>
+          <th>₹{{ "%.2f"|format(khata['slot_totals']['noon']) }}</th>
+          <th>₹{{ "%.2f"|format(khata['slot_totals']['night']) }}</th>
+          <th class="num-col">₹{{ "%.2f"|format(khata['grand_total']) }}</th>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% else %}
+    <p class="dash-copy">No meals recorded for your account yet.</p>
+  {% endif %}
+</section>
+
+<!-- Section 3 & 4: Billing Summary + Personal AI Assistant -->
+<section class="customer-bottom-grid" aria-label="Billing Summary and AI Assistant">
+  <article class="dash-card">
+    <div class="dash-card-head">
+      <h2>3. Monthly Bill, Payments &amp; Due/Credit</h2>
+      <span class="pill">{{ monthly_summary|length }} Months</span>
+    </div>
+    <div class="billing-highlight">
+      <div>
+        <span class="muted small-text">{{ 'Advance Credit' if balance_due < 0 else 'Due/Credit Balance' }}</span>
+        <p class="metric-big">₹{{ "%.2f"|format(balance_due if balance_due >= 0 else -balance_due) }}</p>
+        <span class="muted small-text">Billed ₹{{ "%.2f"|format(all_time_total) }} · Paid ₹{{ "%.2f"|format(total_paid) }}</span>
+      </div>
+      <div>
+        <span class="muted small-text">Sync Status</span>
+        <p class="dash-copy">
+          {% if sync_meta.get('last_synced_at') %}
+            Synced ({{ sync_meta['last_synced_at'] }})
+          {% else %}
+            Up to date
+          {% endif %}
+        </p>
+      </div>
+    </div>
+
+    {% if monthly_summary %}
+      <ul class="compact-list">
+        {% for m in monthly_summary %}
+          <li>
+            <span><strong>{{ m['label'] }}</strong> <span class="muted">(M ₹{{ "%.0f"|format(m['morning']) }} · N ₹{{ "%.0f"|format(m['noon']) }} · Nt ₹{{ "%.0f"|format(m['night']) }})</span></span>
+            <strong>₹{{ "%.2f"|format(m['total']) }}</strong>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="dash-copy">No monthly bills yet.</p>
+    {% endif %}
+
+    {% if customer_payments %}
+    <div class="orders-sublist">
+      <h3>Recorded Payments</h3>
+      <ul class="compact-list">
+        {% for p in customer_payments[:5] %}
+          <li>
+            <span>{{ p['display_date'] }} · {{ p['method'] }} {% if p['note'] %}<span class="muted">({{ p['note'] }})</span>{% endif %}</span>
+            <strong class="text-success">+₹{{ "%.2f"|format(p['amount']) }}</strong>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </article>
+
+  <article class="dash-card assistant-card" aria-label="AI Personal Assistant">
+    <div class="dash-card-head">
+      <div>
+        <h2>4. AI Personal Assistant</h2>
+        <p class="muted small-text">Ask about bills, compare months, get budget recommendations, or order via chat.</p>
+      </div>
+      <span class="pill">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</span>
+    </div>
+
+    <div class="quick-prompts">
+      <button type="button" class="prompt-chip" data-prompt="What is my monthly bill and due?">Bill &amp; due?</button>
+      <button type="button" class="prompt-chip" data-prompt="Suggest dinner under ₹50">Suggest under ₹50</button>
+      <button type="button" class="prompt-chip" data-prompt="Compare Nov vs Dec spending">Compare months</button>
+      <button type="button" class="prompt-chip" data-prompt="order ডিম ভাত night">Order ডিম ভাত</button>
+    </div>
+
+    <div id="assistant-messages" class="chat-log" aria-live="polite">
+      <div class="chat-msg chat-bot">
+        Hi {{ user['full_name'] }}! Ask me about your monthly bill, compare months, get meal suggestions under a budget, or place a quick order.
+      </div>
+    </div>
+
+    <form id="assistant-form" class="chat-form">
+      <input
+        id="assistant-input"
+        type="text"
+        placeholder="Ask e.g. 'Suggest dinner under ₹50' or 'order সবজি ভাত noon'"
+        autocomplete="off"
+        required
+      >
+      <button type="submit" class="btn btn-secondary btn-sm">Send</button>
+    </form>
+  </article>
+</section>
+
+<script>
+  (function () {
+    const pickBtns = document.querySelectorAll(".menu-pick-btn");
+    const orderItemInput = document.getElementById("order-item");
+    pickBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        pickBtns.forEach(function (b) { b.classList.remove("is-selected"); });
+        btn.classList.add("is-selected");
+        if (orderItemInput) {
+          orderItemInput.value = btn.getAttribute("data-item") || "";
+          orderItemInput.focus();
+        }
+      });
+    });
+
+    const chatForm = document.getElementById("assistant-form");
+    const chatInput = document.getElementById("assistant-input");
+    const chatLog = document.getElementById("assistant-messages");
+    const promptChips = document.querySelectorAll(".prompt-chip");
+    const chatHistory = [];
+
+    function appendMessage(text, who) {
+      const div = document.createElement("div");
+      div.className = "chat-msg " + (who === "user" ? "chat-user" : "chat-bot");
+      div.textContent = text;
+      chatLog.appendChild(div);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    async function sendChat(text) {
+      const trimmed = (text || "").trim();
+      if (!trimmed) return;
+      appendMessage(trimmed, "user");
+      if (chatInput) chatInput.value = "";
+
+      try {
+        const res = await fetch("{{ url_for('customer_assistant_api') }}", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: trimmed, history: chatHistory.slice(-8) }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          appendMessage(data.error || "Could not reach assistant.", "bot");
+          return;
+        }
+        appendMessage(data.reply, "bot");
+        chatHistory.push({ role: "user", text: trimmed });
+        chatHistory.push({ role: "model", text: data.reply });
+        if (data.order_created) {
+          setTimeout(function () { window.location.reload(); }, 1100);
+        }
+      } catch (_err) {
+        appendMessage("Network error while contacting assistant.", "bot");
+      }
+    }
+
+    if (chatForm) {
+      chatForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        sendChat(chatInput.value);
+      });
+    }
+
+    promptChips.forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        sendChat(chip.getAttribute("data-prompt"));
+      });
+    });
+  })();
+</script>
+{% endblock %}

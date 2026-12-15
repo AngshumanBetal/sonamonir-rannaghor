@@ -1,0 +1,490 @@
+{% extends "base.html" %}
+{% block title %}Manager Dashboard — Sonamonir Rannaghor{% endblock %}
+
+{% block content %}
+<section class="dashboard-header dashboard-header-flex">
+  <div>
+    <p class="eyebrow">Manager Portal</p>
+    <h1>Welcome, {{ user['full_name'] }}</h1>
+    <p class="muted">
+      Signed in as <strong>{{ user['username'] }}</strong> (Manager).
+      {% if sync_meta.get('last_synced_at') %}
+        Auto-synced with <strong>{{ sync_meta.get('sheet_title', 'Google Sheet') }}</strong> ({{ sync_meta['last_synced_at'] }}) · Mode: <strong>{{ sync_driver_label }}</strong>.
+      {% else %}
+        Sync mode: <strong>{{ sync_driver_label }}</strong>.
+      {% endif %}
+    </p>
+  </div>
+  <div class="header-actions">
+    <a class="btn btn-outline btn-sm" href="{{ sync_meta['sheet_url'] }}" target="_blank" rel="noopener">Open Google Sheet</a>
+    <form method="post" action="{{ url_for('manager_sync_sheet') }}" class="inline-form">
+      <button type="submit" class="btn btn-secondary btn-sm">Sync from Google Sheet</button>
+    </form>
+  </div>
+</section>
+
+<!-- Top KPI Summary Strip -->
+<section class="kpi-strip" aria-label="Manager Overview">
+  <div class="kpi-card kpi-accent-primary">
+    <span class="kpi-label">Filtered Khata Total</span>
+    <strong class="kpi-value">₹{{ "%.2f"|format(khata['grand_total']) }}</strong>
+    <span class="kpi-sub">{{ khata['days']|length }} active meal day{{ '' if khata['days']|length == 1 else 's' }}</span>
+  </div>
+  <div class="kpi-card kpi-accent-secondary">
+    <span class="kpi-label">Collected / Total Due</span>
+    <strong class="kpi-value">₹{{ "%.2f"|format(total_collected) }}</strong>
+    <span class="kpi-sub">₹{{ "%.2f"|format(total_due) }} outstanding across {{ customers|length }} members</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Pending Food Orders</span>
+    <strong class="kpi-value">{{ recent_orders|selectattr('status', 'equalto', 'pending')|list|length }}</strong>
+    <span class="kpi-sub">Ready for confirmation</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">AI Copilot Engine</span>
+    <strong class="kpi-value">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</strong>
+    <span class="kpi-sub">{{ gemini_status }}</span>
+  </div>
+</section>
+
+<!-- AI Kitchen Copilot + Analytics Row -->
+<section class="manager-top-grid khata-section" aria-label="AI Copilot and Kitchen Analytics">
+  <article class="dash-card assistant-card">
+    <div class="dash-card-head">
+      <div>
+        <h2>AI Kitchen Copilot</h2>
+        <p class="muted small-text">Analyze revenue &amp; dues or log meals in natural language (auto-syncs to Google Sheet).</p>
+      </div>
+      <span class="pill">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</span>
+    </div>
+
+    <div class="quick-prompts">
+      <button type="button" class="prompt-chip mgr-prompt" data-prompt="Kitchen insights">Kitchen insights</button>
+      <button type="button" class="prompt-chip mgr-prompt" data-prompt="Customer dues">Customer dues</button>
+      <button type="button" class="prompt-chip mgr-prompt" data-prompt="Top dishes">Top dishes</button>
+      <button type="button" class="prompt-chip mgr-prompt" data-prompt="log Jeet night 55 ডিম ভাত">Sample: Log Jeet ₹55</button>
+    </div>
+
+    <div id="mgr-chat-log" class="chat-log" aria-live="polite">
+      <div class="chat-msg chat-bot">
+        Hello Manager! Ask for kitchen insights, customer dues, top dishes, or type 'log Jeet night 55 ডিম ভাত' to record a meal directly.
+      </div>
+    </div>
+
+    <form id="mgr-chat-form" class="chat-form">
+      <input
+        id="mgr-chat-input"
+        type="text"
+        placeholder="Ask Copilot or type 'log Partha noon 45 সবজি ভাত'..."
+        autocomplete="off"
+        required
+      >
+      <button type="submit" class="btn btn-primary btn-sm">Ask AI</button>
+    </form>
+  </article>
+
+  <article class="dash-card">
+    <div class="dash-card-head">
+      <h2>Meal Share &amp; Monthly Revenue</h2>
+      <span class="pill">All-Time ₹{{ "%.2f"|format(all_time_billed) }}</span>
+    </div>
+
+    <div class="analytics-block">
+      <h3>Member Meal Share (%)</h3>
+      <div class="share-bars">
+        {% for m in member_shares %}
+        <div class="share-row">
+          <div class="share-meta">
+            <span><strong>{{ m['name'] }}</strong></span>
+            <span>₹{{ "%.0f"|format(m['billed']) }} ({{ m['share_pct'] }}%)</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill bar-primary" style="width: {{ m['share_pct'] }}%;"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="analytics-block">
+      <h3>Month-wise Revenue</h3>
+      <div class="share-bars">
+        {% for mr in monthly_revenue %}
+        <div class="share-row">
+          <div class="share-meta">
+            <span><strong>{{ mr['label'] }}</strong> <span class="muted">({{ mr['meals'] }} meals)</span></span>
+            <span>₹{{ "%.2f"|format(mr['total']) }}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill bar-secondary" style="width: {{ mr['bar_pct'] }}%;"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </article>
+</section>
+
+<section class="dash-card khata-section" aria-label="Daily Meal Khata">
+  <div class="dash-card-head khata-head">
+    <div>
+      <h2>Daily Meal Khata</h2>
+      <p class="muted small-text">
+        Showing {{ khata['days']|length }} active day{{ '' if khata['days']|length == 1 else 's' }}
+        · Total: <strong>₹{{ "%.2f"|format(khata['grand_total']) }}</strong>
+        · Click any meal slot below to quick-edit
+      </p>
+    </div>
+    <nav class="month-pills" aria-label="Filter by month">
+      <a href="{{ url_for('manager_dashboard', month='all') }}"
+         class="month-pill {% if selected_month == 'all' %}is-active{% endif %}">All Months</a>
+      {% for m in months %}
+        <a href="{{ url_for('manager_dashboard', month=m['value']) }}"
+           class="month-pill {% if selected_month == m['value'] %}is-active{% endif %}">{{ m['label'] }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+
+  <form method="post" action="{{ url_for('manager_save_meal') }}" class="meal-entry-form">
+    <input type="hidden" name="month" value="{{ selected_month }}">
+    <div class="meal-form-grid">
+      <div class="form-group">
+        <label for="meal-date">Date</label>
+        <input id="meal-date" name="meal_date" type="date" value="{{ today_iso }}" required>
+      </div>
+      <div class="form-group">
+        <label for="meal-customer">Customer</label>
+        <select id="meal-customer" name="customer_name" required>
+          {% for cname in customers %}
+            <option value="{{ cname }}">{{ cname }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="meal-slot">Slot</label>
+        <select id="meal-slot" name="slot" required>
+          <option value="morning">Morning</option>
+          <option value="noon" selected>Noon</option>
+          <option value="night">Night</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="meal-amount">Amount (₹ INR)</label>
+        <input id="meal-amount" name="amount" type="number" step="0.01" min="0" placeholder="0.00" required>
+      </div>
+      <div class="form-group">
+        <label for="meal-item">Item Name</label>
+        <input id="meal-item" name="item_name" type="text" list="menu-items-list" placeholder="e.g. ডিম ভাত">
+        <datalist id="menu-items-list">
+          {% for item in menu_items %}
+            <option value="{{ item }}"></option>
+          {% endfor %}
+        </datalist>
+      </div>
+      <div class="form-group meal-submit-wrap">
+        <button type="submit" class="btn btn-primary btn-block">Save &amp; Sync Sheet</button>
+      </div>
+    </div>
+  </form>
+
+  {% if khata['days'] %}
+  <div class="table-scroll">
+    <table class="khata-table">
+      <thead>
+        <tr>
+          <th class="sticky-col">Date</th>
+          {% for cname in customers %}
+            <th>{{ cname }}</th>
+          {% endfor %}
+          <th class="num-col">Daily Total ₹</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for day in khata['days'] %}
+        <tr>
+          <td class="sticky-col date-cell">{{ day['display_date'] }}</td>
+          {% for cname in customers %}
+            {% set cdata = day['customers'].get(cname) %}
+            <td class="customer-cell">
+              {% if cdata and (cdata['total'] > 0 or cdata['slots']['morning']['item_name'] or cdata['slots']['noon']['item_name'] or cdata['slots']['night']['item_name']) %}
+                <div class="slot-list">
+                  {% for slot_key, slot_label in [('morning', 'M'), ('noon', 'N'), ('night', 'Nt')] %}
+                    {% set s = cdata['slots'][slot_key] %}
+                    {% if s['amount'] > 0 or s['item_name'] %}
+                      <button
+                        type="button"
+                        class="slot-edit-btn"
+                        title="Click to edit in form above (updates Google Sheet too)"
+                        data-date="{{ day['meal_date'] }}"
+                        data-customer="{{ cname }}"
+                        data-slot="{{ slot_key }}"
+                        data-amount="{{ '%.2f'|format(s['amount']) }}"
+                        data-item="{{ s['item_name'] }}"
+                      >
+                        <span class="slot-tag slot-{{ slot_key }}">{{ slot_label }}</span>
+                        <span class="slot-amt">₹{{ "%.0f"|format(s['amount']) if s['amount'] == s['amount']|int else "%.2f"|format(s['amount']) }}</span>
+                        {% if s['item_name'] %}
+                          <span class="slot-item">{{ s['item_name'] }}</span>
+                        {% endif %}
+                      </button>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+                <div class="cell-subtotal">Total: ₹{{ "%.2f"|format(cdata['total']) }}</div>
+              {% else %}
+                <span class="dash-empty">–</span>
+              {% endif %}
+            </td>
+          {% endfor %}
+          <td class="num-col total-cell">₹{{ "%.2f"|format(day['day_total']) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th class="sticky-col">Period Total</th>
+          {% for cname in customers %}
+            <th>₹{{ "%.2f"|format(khata['customer_totals'].get(cname, 0)) }}</th>
+          {% endfor %}
+          <th class="num-col">₹{{ "%.2f"|format(khata['grand_total']) }}</th>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% else %}
+  <p class="dash-copy">No meal entries found for this filter.</p>
+  {% endif %}
+</section>
+
+<section class="dash-card khata-section" aria-label="Customer Orders">
+  <div class="dash-card-head">
+    <div>
+      <h2>Customer Meal Orders</h2>
+      <p class="muted small-text">Confirm incoming customer food orders to update Daily Meal Khata and Google Sheet.</p>
+    </div>
+    <span class="pill">{{ recent_orders|selectattr('status', 'equalto', 'pending')|list|length }} Pending</span>
+  </div>
+  {% if recent_orders %}
+    <ul class="compact-list">
+      {% for o in recent_orders %}
+      <li>
+        <span>
+          <strong>#{{ o['id'] }}</strong> · <strong>{{ o['customer_name'] }}</strong> —
+          {{ o['display_date'] }}
+          <span class="slot-tag slot-{{ o['slot'] }}">{{ o['slot']|capitalize }}</span>
+          <strong>{{ o['item_name'] }}</strong> ×{{ o['quantity'] }}
+          {% if o['notes'] %}<span class="muted">({{ o['notes'] }})</span>{% endif %}
+        </span>
+        <span class="order-actions-inline">
+          <span class="status-badge status-{{ o['status'] }}">{{ o['status']|capitalize }}</span>
+          {% if o['status'] == 'pending' %}
+          <form method="post" action="{{ url_for('manager_confirm_order', order_id=o['id']) }}" class="inline-form order-confirm-form">
+            <input type="number" name="amount" step="0.01" min="0" placeholder="₹ Amt" required class="amt-mini-input">
+            <button type="submit" class="btn btn-secondary btn-xs">Confirm</button>
+          </form>
+          <form method="post" action="{{ url_for('manager_cancel_order', order_id=o['id']) }}" class="inline-form">
+            <button type="submit" class="btn btn-outline btn-xs">Cancel</button>
+          </form>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="dash-copy">No customer meal orders placed yet.</p>
+  {% endif %}
+</section>
+
+<section class="manager-bottom-grid" aria-label="Manager Dashboard Sections">
+  <article class="dash-card">
+    <div class="dash-card-head">
+      <h2>Manage Menu</h2>
+      <span class="pill">{{ menu_items|length }} Items</span>
+    </div>
+    {% if menu_items %}
+      <div class="tag-cloud">
+        {% for item in menu_items %}
+          <span class="menu-tag">{{ item }}</span>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="dash-copy">No menu items synced yet.</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('manager_add_menu_item') }}" class="chat-form gemini-key-form">
+      <input name="item_name" type="text" placeholder="Add new dish (e.g. পনির ভাত)" required>
+      <button type="submit" class="btn btn-secondary btn-sm">Add Dish</button>
+    </form>
+  </article>
+
+  <article class="dash-card">
+    <div class="dash-card-head">
+      <h2>Customers</h2>
+      <span class="pill">{{ customers|length }} Members</span>
+    </div>
+    <ul class="compact-list">
+      {% for m in member_shares %}
+        <li>
+          <span>
+            <strong>{{ m['name'] }}</strong>
+            {% for acct in customer_accounts %}{% if acct['full_name'] == m['name'] %}(<code>{{ acct['username'] }}</code>){% endif %}{% endfor %}
+          </span>
+          <span>
+            <strong>₹{{ "%.2f"|format(m['billed']) }}</strong>
+            <span class="muted small-text">(Due ₹{{ "%.2f"|format(m['due']) }})</span>
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+  </article>
+
+  <article class="dash-card">
+    <div class="dash-card-head">
+      <h2>Monthly Bills/Payments</h2>
+      <span class="pill">Record Payment</span>
+    </div>
+    <form method="post" action="{{ url_for('manager_record_payment') }}" class="meal-entry-form">
+      <div class="meal-form-grid">
+        <div class="form-group">
+          <label for="pay-cust">Customer</label>
+          <select id="pay-cust" name="customer_name" required>
+            {% for cname in customers %}
+              <option value="{{ cname }}">{{ cname }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="pay-amt">Amount (₹ INR)</label>
+          <input id="pay-amt" name="amount" type="number" step="0.01" min="1" placeholder="500" required>
+        </div>
+        <div class="form-group">
+          <label for="pay-method">Method</label>
+          <select id="pay-method" name="method">
+            <option value="UPI">UPI</option>
+            <option value="Cash">Cash</option>
+            <option value="Bank">Bank</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="pay-date">Date</label>
+          <input id="pay-date" name="payment_date" type="date" value="{{ today_iso }}" required>
+        </div>
+      </div>
+      <div class="header-actions" style="margin-top:0.65rem;">
+        <input name="note" type="text" placeholder="Note (optional)" style="flex:1;padding:0.45rem 0.65rem;border:1px solid var(--border);border-radius:8px;">
+        <button type="submit" class="btn btn-primary btn-sm">Record Payment</button>
+      </div>
+    </form>
+    {% if recent_payments %}
+      <ul class="compact-list">
+        {% for p in recent_payments[:5] %}
+          <li>
+            <span><strong>{{ p['customer_name'] }}</strong> · {{ p['display_date'] }} ({{ p['method'] }})</span>
+            <strong class="text-success">₹{{ "%.2f"|format(p['amount']) }}</strong>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="dash-copy">No payments recorded yet.</p>
+    {% endif %}
+  </article>
+
+  <article class="dash-card">
+    <div class="dash-card-head">
+      <h2>AI Assistant (Gemini API)</h2>
+      <span class="pill">{{ 'Active' if gemini_enabled else 'Smart Mode' }}</span>
+    </div>
+    <p class="dash-copy">Status: <strong>{{ gemini_status }}</strong></p>
+    <form method="post" action="{{ url_for('manager_save_gemini_key') }}" class="gemini-key-form">
+      <div class="form-group">
+        <label for="gemini-api-key">Gemini API Key</label>
+        <input id="gemini-api-key" name="gemini_api_key" type="password" placeholder="AIza..." autocomplete="off">
+      </div>
+      <div class="header-actions">
+        <button type="submit" name="action" value="save" class="btn btn-secondary btn-sm">Save Key</button>
+        <button type="submit" name="action" value="test" formnovalidate class="btn btn-outline btn-sm">Test Connection</button>
+        <button type="submit" name="action" value="clear" formnovalidate class="btn btn-outline btn-sm">Clear Saved Key</button>
+      </div>
+    </form>
+  </article>
+</section>
+
+<script>
+  (function () {
+    const editBtns = document.querySelectorAll(".slot-edit-btn");
+    const dateInput = document.getElementById("meal-date");
+    const customerSelect = document.getElementById("meal-customer");
+    const slotSelect = document.getElementById("meal-slot");
+    const amountInput = document.getElementById("meal-amount");
+    const itemInput = document.getElementById("meal-item");
+
+    editBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (dateInput) dateInput.value = btn.getAttribute("data-date") || "";
+        if (customerSelect) customerSelect.value = btn.getAttribute("data-customer") || "";
+        if (slotSelect) slotSelect.value = btn.getAttribute("data-slot") || "noon";
+        if (amountInput) {
+          amountInput.value = btn.getAttribute("data-amount") || "0";
+          amountInput.focus();
+          amountInput.select();
+        }
+        if (itemInput) itemInput.value = btn.getAttribute("data-item") || "";
+        if (dateInput) dateInput.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
+
+    const mgrForm = document.getElementById("mgr-chat-form");
+    const mgrInput = document.getElementById("mgr-chat-input");
+    const mgrLog = document.getElementById("mgr-chat-log");
+    const mgrPrompts = document.querySelectorAll(".mgr-prompt");
+    const mgrHistory = [];
+
+    function appendMgr(text, who) {
+      const div = document.createElement("div");
+      div.className = "chat-msg " + (who === "user" ? "chat-user" : "chat-bot");
+      div.textContent = text;
+      mgrLog.appendChild(div);
+      mgrLog.scrollTop = mgrLog.scrollHeight;
+    }
+
+    async function askMgr(text) {
+      const msg = (text || "").trim();
+      if (!msg) return;
+      appendMgr(msg, "user");
+      if (mgrInput) mgrInput.value = "";
+      try {
+        const res = await fetch("{{ url_for('manager_assistant_api') }}", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: msg, history: mgrHistory.slice(-8) }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          appendMgr(data.error || "Could not reach AI Copilot.", "bot");
+          return;
+        }
+        appendMgr(data.reply, "bot");
+        mgrHistory.push({ role: "user", text: msg });
+        mgrHistory.push({ role: "model", text: data.reply });
+        if (data.meal_logged) {
+          setTimeout(function () { window.location.reload(); }, 1100);
+        }
+      } catch (_err) {
+        appendMgr("Network error while contacting AI Copilot.", "bot");
+      }
+    }
+
+    if (mgrForm) {
+      mgrForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        askMgr(mgrInput.value);
+      });
+    }
+
+    mgrPrompts.forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        askMgr(chip.getAttribute("data-prompt"));
+      });
+    });
+  })();
+</script>
+{% endblock %}
