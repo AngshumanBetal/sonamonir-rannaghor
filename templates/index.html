@@ -58,7 +58,7 @@
           <button
             type="button"
             id="tab-password-login"
-            class="auth-tab {% if login_tab != 'otp' %}is-active{% endif %}"
+            class="auth-tab {% if login_tab not in ('otp', 'register') %}is-active{% endif %}"
             data-auth-tab="password"
           >
             Password Login
@@ -71,11 +71,19 @@
           >
             Gmail OTP Login
           </button>
+          <button
+            type="button"
+            id="tab-register"
+            class="auth-tab {% if login_tab == 'register' %}is-active{% endif %} {% if active_form == 'manager' %}is-hidden{% endif %}"
+            data-auth-tab="register"
+          >
+            Register
+          </button>
         </div>
 
         <form
           id="customer-login-form"
-          class="login-card {% if not (active_form == 'customer' and login_tab != 'otp') %}is-hidden{% endif %}"
+          class="login-card {% if not (active_form == 'customer' and login_tab not in ('otp', 'register')) %}is-hidden{% endif %}"
           method="post"
           action="{{ url_for('customer_login') }}"
         >
@@ -205,12 +213,74 @@
 
           <p class="demo-hint">
             {% if gmail_otp_ready %}
-              Gmail OTP is active. Only Gmail IDs linked by the kitchen manager can sign in.
+              Gmail OTP is active. Only Gmail IDs linked or registered as members can sign in.
             {% else %}
               Gmail SMTP is not configured yet — Manager can set Sender Gmail &amp; App Password in Manager Dashboard.
             {% endif %}
           </p>
         </div>
+
+        <!-- Customer Self-Registration Form (Customer role only) -->
+        <form
+          id="customer-register-form"
+          class="login-card {% if not (active_form == 'customer' and login_tab == 'register') %}is-hidden{% endif %}"
+          method="post"
+          action="{{ url_for('customer_register') }}"
+        >
+          <div class="login-card-header">
+            <h2>New Customer Register</h2>
+            <span class="role-badge role-customer">Customer</span>
+          </div>
+          <div class="form-group">
+            <label for="reg-full-name">Full Name</label>
+            <input
+              id="reg-full-name"
+              name="full_name"
+              type="text"
+              value="{{ reg_values.get('full_name', '') if reg_values else '' }}"
+              placeholder="e.g. Rohan Sen"
+              required
+            >
+          </div>
+          <div class="form-group">
+            <label for="reg-username">Username</label>
+            <input
+              id="reg-username"
+              name="username"
+              type="text"
+              value="{{ reg_values.get('username', '') if reg_values else '' }}"
+              placeholder="3–24 chars (a-z, 0-9, _)"
+              pattern="[a-zA-Z0-9_]{3,24}"
+              required
+            >
+          </div>
+          <div class="form-group">
+            <label for="reg-email">Gmail Address (for OTP Login, optional)</label>
+            <input
+              id="reg-email"
+              name="email"
+              type="email"
+              value="{{ reg_values.get('email', '') if reg_values else '' }}"
+              placeholder="rohan@gmail.com"
+            >
+          </div>
+          <div class="form-group">
+            <label for="reg-password">Password</label>
+            <input
+              id="reg-password"
+              name="password"
+              type="password"
+              minlength="6"
+              autocomplete="new-password"
+              placeholder="At least 6 characters"
+              required
+            >
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Create Customer Account</button>
+          <p class="demo-hint">
+            Creates a Customer account only. Managers cannot self-register.
+          </p>
+        </form>
       </div>
 
       <p class="font-body text-xs text-light-on-surface-variant">
@@ -289,8 +359,10 @@
     const customerForm = document.getElementById("customer-login-form");
     const managerForm = document.getElementById("manager-login-form");
     const otpCard = document.getElementById("otp-login-card");
+    const registerForm = document.getElementById("customer-register-form");
     const tabPassword = document.getElementById("tab-password-login");
     const tabOtp = document.getElementById("tab-otp-login");
+    const tabRegister = document.getElementById("tab-register");
     const otpBadge = document.getElementById("otp-role-badge");
     const otpReqRole = document.getElementById("otp-req-role");
     const otpVerifyRole = document.getElementById("otp-verify-role");
@@ -299,10 +371,13 @@
     const quickChips = document.querySelectorAll(".quick-user-chip");
 
     let currentRole = "{{ active_form if active_form in ('customer', 'manager') else 'customer' }}";
-    let currentTab = "{{ login_tab if login_tab == 'otp' else 'password' }}";
+    let currentTab = "{{ login_tab if login_tab in ('otp', 'register') else 'password' }}";
 
     function syncVisibility() {
       const showCustomer = currentRole === "customer";
+      if (!showCustomer && currentTab === "register") {
+        currentTab = "password";
+      }
       if (container) container.classList.remove("is-hidden");
 
       customerBtn.classList.toggle("is-active", showCustomer);
@@ -312,10 +387,17 @@
 
       tabPassword.classList.toggle("is-active", currentTab === "password");
       tabOtp.classList.toggle("is-active", currentTab === "otp");
+      if (tabRegister) {
+        tabRegister.classList.toggle("is-hidden", !showCustomer);
+        tabRegister.classList.toggle("is-active", showCustomer && currentTab === "register");
+      }
 
       customerForm.classList.toggle("is-hidden", !(currentTab === "password" && showCustomer));
       managerForm.classList.toggle("is-hidden", !(currentTab === "password" && !showCustomer));
       otpCard.classList.toggle("is-hidden", currentTab !== "otp");
+      if (registerForm) {
+        registerForm.classList.toggle("is-hidden", !(showCustomer && currentTab === "register"));
+      }
 
       if (otpReqRole) otpReqRole.value = currentRole;
       if (otpVerifyRole) otpVerifyRole.value = currentRole;
@@ -357,6 +439,16 @@
       syncVisibility();
       if (otpEmailInput) otpEmailInput.focus();
     });
+
+    if (tabRegister) {
+      tabRegister.addEventListener("click", function () {
+        currentRole = "customer";
+        currentTab = "register";
+        syncVisibility();
+        const el = document.getElementById("reg-full-name");
+        if (el) el.focus();
+      });
+    }
 
     if (otpEmailInput && otpVerifyEmail) {
       otpEmailInput.addEventListener("input", function () {

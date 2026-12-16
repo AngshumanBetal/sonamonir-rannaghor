@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sqlite3
 from datetime import date, datetime
 from functools import wraps
@@ -303,6 +304,12 @@ def create_app(test_config=None):
         for row in extra_rows:
             if row["customer_name"] not in customers:
                 customers.append(row["customer_name"])
+        registered_rows = db.execute(
+            "SELECT full_name FROM users WHERE role = 'customer' AND username != 'customer' ORDER BY id"
+        ).fetchall()
+        for row in registered_rows:
+            if row["full_name"] not in customers:
+                customers.append(row["full_name"])
         return customers
 
     def get_available_months(db, customer_name: str | None = None) -> list[dict]:
@@ -408,6 +415,7 @@ def create_app(test_config=None):
         login_tab="password",
         otp_email="",
         otp_sent=False,
+        reg_values=None,
     ):
         db = get_db()
         menu_items = [
@@ -423,6 +431,7 @@ def create_app(test_config=None):
             login_tab=login_tab,
             otp_email=otp_email,
             otp_sent=otp_sent,
+            reg_values=reg_values or {},
             gmail_otp_ready=is_gmail_otp_configured(db),
             menu_preview=menu_items,
         )
@@ -489,6 +498,78 @@ def create_app(test_config=None):
     @app.route("/login/manager", methods=["GET", "POST"])
     def manager_login():
         return handle_role_login("manager")
+
+    @app.route("/customer/register", methods=["GET", "POST"])
+    def customer_register():
+        user = get_current_user()
+        if user is not None:
+            if user["role"] == "manager":
+                return redirect(url_for("manager_dashboard"))
+            return redirect(url_for("customer_dashboard"))
+
+        if request.method == "GET":
+            return render_login_page(active_form="customer", login_tab="register")
+
+        full_name = (request.form.get("full_name") or "").strip()
+        username = (request.form.get("username") or "").strip().lower()
+        email = normalize_email(request.form.get("email"))
+        password = request.form.get("password") or ""
+        reg_values = {"full_name": full_name, "username": username, "email": email}
+
+        if len(full_name) < 2 or len(full_name) > 80:
+            flash("Please enter your full name (2–80 characters).", "error")
+            return render_login_page(
+                active_form="customer", status_code=400, login_tab="register", reg_values=reg_values
+            )
+
+        if not re.fullmatch(r"[a-z0-9_]{3,24}", username):
+            flash("Username must be 3–24 lowercase letters, numbers, or underscores.", "error")
+            return render_login_page(
+                active_form="customer", status_code=400, login_tab="register", reg_values=reg_values
+            )
+
+        if email and not is_valid_email(email):
+            flash("Please enter a valid Gmail address (or leave it blank).", "error")
+            return render_login_page(
+                active_form="customer", status_code=400, login_tab="register", reg_values=reg_values
+            )
+
+        if len(password) < 6:
+            flash("Password must be at least 6 characters long.", "error")
+            return render_login_page(
+                active_form="customer", status_code=400, login_tab="register", reg_values=reg_values
+            )
+
+        db = get_db()
+        if db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+            flash("That username is already taken. Please choose another.", "error")
+            return render_login_page(
+                active_form="customer", status_code=409, login_tab="register", reg_values=reg_values
+            )
+
+        if email and db.execute(
+            "SELECT 1 FROM users WHERE lower(email) = lower(?)", (email,)
+        ).fetchone():
+            flash("That Gmail address is already linked to another account.", "error")
+            return render_login_page(
+                active_form="customer", status_code=409, login_tab="register", reg_values=reg_values
+            )
+
+        # Strictly force role='customer' on self-registration; managers can never self-register.
+        cur = db.execute(
+            """
+            INSERT INTO users (username, full_name, password_hash, role, email)
+            VALUES (?, ?, ?, 'customer', ?)
+            """,
+            (username, full_name, generate_password_hash(password), email),
+        )
+        db.commit()
+
+        session.clear()
+        session["user_id"] = cur.lastrowid
+        session["role"] = "customer"
+        flash(f"Account created! Welcome to Sonamonir Rannaghor, {full_name}.", "success")
+        return redirect(url_for("customer_dashboard"))
 
     @app.route("/login/otp/request", methods=["POST"])
     def login_otp_request():

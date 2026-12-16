@@ -164,3 +164,98 @@ def test_full_gmail_otp_login_role_isolation_attempts_and_reuse(client, monkeypa
     )
     assert exp.status_code == 401
     assert "expired" in exp.get_data(as_text=True).lower()
+
+
+def test_customer_self_registration_and_gmail_otp_login(client, monkeypatch):
+    sent_otps = []
+    monkeypatch.setattr(
+        otp_auth,
+        "send_gmail_otp_email",
+        lambda s, p, r, code, name, role: sent_otps.append((r, code, role)),
+    )
+
+    # Registration form ignores any attempted role escalation and always creates a customer
+    reg_resp = client.post(
+        "/customer/register",
+        data={
+            "full_name": "Rohan Sen",
+            "username": "rohan",
+            "email": "rohan.sen@gmail.com",
+            "password": "secret123",
+            "role": "manager",
+        },
+        follow_redirects=False,
+    )
+    assert reg_resp.status_code == 302
+    assert reg_resp.headers["Location"].endswith("/customer/dashboard")
+
+    assert client.get("/customer/dashboard").status_code == 200
+    assert client.get("/manager/dashboard").status_code == 403
+
+    conn = sqlite3.connect(client.app.db_path)
+    conn.row_factory = sqlite3.Row
+    row = conn.execute(
+        "SELECT username, full_name, password_hash, role, email FROM users WHERE username = 'rohan'"
+    ).fetchone()
+    conn.close()
+    assert row is not None
+    assert row["role"] == "customer"
+    assert row["password_hash"] != "secret123"
+    assert row["email"] == "rohan.sen@gmail.com"
+    client.post("/logout")
+
+    # Duplicate username or email rejected with 409
+    dup_u = client.post(
+        "/customer/register",
+        data={
+            "full_name": "Another",
+            "username": "rohan",
+            "email": "other@gmail.com",
+            "password": "secret123",
+        },
+    )
+    assert dup_u.status_code == 409
+    dup_e = client.post(
+        "/customer/register",
+        data={
+            "full_name": "Another",
+            "username": "rohan2",
+            "email": "ROHAN.SEN@gmail.com",
+            "password": "secret123",
+        },
+    )
+    assert dup_e.status_code == 409
+
+    # Manager configures SMTP and sees Rohan Sen listed in Customers & Gmail Links
+    assert _login_manager(client).status_code == 302
+    client.post(
+        "/manager/settings/gmail",
+        data={
+            "action": "save",
+            "gmail_sender_email": "kitchen@gmail.com",
+            "gmail_app_password": "abcd efgh ijkl mnop",
+        },
+    )
+    mgr_html = client.get("/manager/dashboard").get_data(as_text=True)
+    assert "Rohan Sen" in mgr_html
+    assert "rohan.sen@gmail.com" in mgr_html
+    client.post("/logout")
+
+    # Newly registered customer can immediately use Gmail OTP login
+    req_resp = client.post(
+        "/login/otp/request",
+        data={"expected_role": "customer", "email": "rohan.sen@gmail.com"},
+    )
+    assert req_resp.status_code == 200
+    assert len(sent_otps) == 1
+    verify_resp = client.post(
+        "/login/otp/verify",
+        data={
+            "expected_role": "customer",
+            "email": "rohan.sen@gmail.com",
+            "otp_code": sent_otps[0][1],
+        },
+        follow_redirects=False,
+    )
+    assert verify_resp.status_code == 302
+    assert verify_resp.headers["Location"].endswith("/customer/dashboard")
