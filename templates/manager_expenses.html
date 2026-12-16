@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% block title %}Expenses &amp; Partnership Settlement — Sonamonir Rannaghor{% endblock %}
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+{% endblock %}
+{% block body %}
+<div class="sr-shell">
+  <aside id="sr-sidebar" class="sr-sidebar">
+    <div>
+      <div class="sr-sidebar-brand">
+        <div class="sr-hide-collapsed">
+          <div class="sr-brand-title">Sonamonir Rannaghor</div>
+          <div class="sr-brand-sub">সোনামণির রান্নাঘর · Manager</div>
+        </div>
+        <button type="button" class="sr-btn sr-btn-sm" style="background:rgba(255,255,255,0.12); color:#fff;" onclick="toggleSidebar()">☰</button>
+      </div>
+      <nav class="sr-nav-list">
+        <a href="{{ url_for('manager.manager_dashboard') }}" class="sr-nav-link"><i data-lucide="layout-dashboard"></i><span class="sr-hide-collapsed">Dashboard</span></a>
+        <a href="{{ url_for('manager.manager_customers') }}" class="sr-nav-link"><i data-lucide="users"></i><span class="sr-hide-collapsed">Customers</span></a>
+        <a href="{{ url_for('manager.manager_expenses') }}" class="sr-nav-link active"><i data-lucide="pie-chart"></i><span class="sr-hide-collapsed">Expenses &amp; Partners</span></a>
+      </nav>
+    </div>
+    <div class="sr-hide-collapsed">
+      <form method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><button type="submit" class="sr-btn sr-btn-accent sr-btn-sm sr-btn-full">Logout</button></form>
+    </div>
+  </aside>
+
+  <div class="sr-main-area">
+    <header class="sr-topbar">
+      <div class="sr-topbar-left">
+        <h1 class="sr-topbar-title">Expense Tracking, Profit &amp; Partnership Settlement</h1>
+      </div>
+      <div class="sr-topbar-actions">
+        <a href="{{ url_for('manager.manager_dashboard') }}" class="sr-btn sr-btn-outline sr-btn-sm">← Dashboard</a>
+        <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="toggleTheme()">Theme</button>
+      </div>
+    </header>
+
+    <main class="sr-content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="sr-alerts">{% for cat, msg in messages %}<div class="sr-alert sr-alert-{{ 'error' if cat=='error' else 'success' }}">{{ msg }}</div>{% endfor %}</div>
+        {% endif %}
+      {% endwith %}
+
+      <!-- Period Filter -->
+      <section class="sr-card">
+        <form method="get" action="{{ url_for('manager.manager_expenses') }}" class="sr-form-grid">
+          <label class="sr-field"><span>Period</span>
+            <select name="range">
+              <option value="all" {{ 'selected' if range_preset=='all' else '' }}>All Time</option>
+              <option value="today" {{ 'selected' if range_preset=='today' else '' }}>Today</option>
+              <option value="30d" {{ 'selected' if range_preset=='30d' else '' }}>Last 30 Days</option>
+              <option value="current_month" {{ 'selected' if range_preset=='current_month' else '' }}>Current Month</option>
+              <option value="prev_month" {{ 'selected' if range_preset=='prev_month' else '' }}>Previous Month</option>
+              <option value="custom" {{ 'selected' if range_preset=='custom' else '' }}>Custom</option>
+            </select>
+          </label>
+          <label class="sr-field"><span>Start Date</span><input type="date" name="start_date" value="{{ start_date }}"></label>
+          <label class="sr-field"><span>End Date</span><input type="date" name="end_date" value="{{ end_date }}"></label>
+          <button type="submit" class="sr-btn sr-btn-primary">Filter Report</button>
+        </form>
+      </section>
+
+      <!-- Profit & Unit Economics KPIs -->
+      <section class="sr-kpi-grid">
+        <div class="sr-kpi"><div class="sr-kpi-label">Gross Revenue (Billed)</div><div class="sr-kpi-value">₹{{ "%.2f"|format(metrics.gross_revenue) }}</div></div>
+        <div class="sr-kpi sr-kpi-success"><div class="sr-kpi-label">Cash Collected</div><div class="sr-kpi-value">₹{{ "%.2f"|format(metrics.collected_revenue) }}</div></div>
+        <div class="sr-kpi sr-kpi-danger"><div class="sr-kpi-label">Total Expenses</div><div class="sr-kpi-value">₹{{ "%.2f"|format(metrics.total_expenses) }}</div></div>
+        <div class="sr-kpi {{ 'sr-kpi-success' if metrics.net_profit >= 0 else 'sr-kpi-danger' }}"><div class="sr-kpi-label">Net Profit / Loss</div><div class="sr-kpi-value">₹{{ "%.2f"|format(metrics.net_profit) }}</div></div>
+        <div class="sr-kpi"><div class="sr-kpi-label">Profit Margin</div><div class="sr-kpi-value">{{ metrics.margin_pct }}%</div></div>
+        <div class="sr-kpi"><div class="sr-kpi-label">Cost / Meal ({{ metrics.meal_count }})</div><div class="sr-kpi-value">₹{{ "%.2f"|format(metrics.cost_per_meal) }}</div></div>
+        <div class="sr-kpi"><div class="sr-kpi-label">Break-Even Meals</div><div class="sr-kpi-value">{{ metrics.break_even_meals }}</div></div>
+      </section>
+
+      <!-- Add Expense + Category Chart -->
+      <div class="sr-grid-2">
+        <section class="sr-card">
+          <h2 class="sr-card-title" style="margin-bottom:10px;">Record Kitchen Expense</h2>
+          <form method="post" action="{{ url_for('manager.manager_expenses') }}" enctype="multipart/form-data" class="sr-stack">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="add_expense">
+            <div class="sr-form-grid">
+              <label class="sr-field"><span>Date</span><input type="date" name="expense_date" value="{{ today_iso }}" required></label>
+              <label class="sr-field"><span>Category</span>
+                <select name="category">{% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+              </label>
+              <label class="sr-field"><span>Amount (₹)</span><input type="number" step="0.01" min="0.5" name="amount" required></label>
+              <label class="sr-field"><span>Paid By</span>
+                <select name="paid_by">
+                  <option value="{{ partnership.partner1.name }}">{{ partnership.partner1.name }}</option>
+                  <option value="{{ partnership.partner2.name }}">{{ partnership.partner2.name }}</option>
+                  <option value="Business">Business Account</option>
+                </select>
+              </label>
+              <label class="sr-field"><span>Method</span>
+                <select name="payment_method"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Bank">Bank</option></select>
+              </label>
+              <label class="sr-field"><span>Recurring Monthly?</span>
+                <select name="is_recurring"><option value="0">One-Time</option><option value="1">Recurring</option></select>
+              </label>
+            </div>
+            <label class="sr-field"><span>Description</span><input type="text" name="description" placeholder="Details (e.g. Subzi Mandi + Gas cylinder)"></label>
+            <label class="sr-field"><span>Receipt Image (Optional)</span><input type="file" name="receipt_image" accept="image/*"></label>
+            <button type="submit" class="sr-btn sr-btn-primary">Save Expense</button>
+          </form>
+        </section>
+
+        <section class="sr-card">
+          <h2 class="sr-card-title" style="margin-bottom:10px;">Category-Wise Expense Breakdown</h2>
+          <div class="sr-chart-box"><canvas id="chExpCats"></canvas></div>
+        </section>
+      </div>
+
+      <!-- PARTNERSHIP SETTLEMENT SECTION -->
+      <section class="sr-card">
+        <div class="sr-card-header">
+          <div>
+            <span class="sr-eyebrow">Revenue Split &amp; Reimbursements</span>
+            <h2 class="sr-card-title">Partnership Accounting &amp; Settlement</h2>
+          </div>
+          <span class="sr-pill">Effective From: {{ partnership.rule.effective_from }}</span>
+        </div>
+
+        <div class="sr-grid-2" style="margin-bottom:16px;">
+          {% for p in (partnership.partner1, partnership.partner2) %}
+          <div style="border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--surface-alt);">
+            <h3 style="margin:0 0 8px;">{{ p.name }} — {{ p.share_pct|int }}% Revenue Share</h3>
+            <div style="display:grid;grid-template-columns:1fr auto;gap:4px;font-size:0.88rem;">
+              <span>Gross Revenue Share:</span><strong>₹{{ "%.2f"|format(p.gross_share) }}</strong>
+              <span>Cash Collected Share:</span><strong>₹{{ "%.2f"|format(p.cash_share) }}</strong>
+              <span>Vegetables Assigned:</span><span>- ₹{{ "%.2f"|format(p.veg_exp) }}</span>
+              <span>Grocery Assigned:</span><span>- ₹{{ "%.2f"|format(p.grocery_exp) }}</span>
+              <span>Cooking Gas Split:</span><span>- ₹{{ "%.2f"|format(p.gas_exp) }}</span>
+              <span>Other Direct Expenses:</span><span>- ₹{{ "%.2f"|format(p.other_exp) }}</span>
+              <span><strong>Net Partner Income (Billed):</strong></span><strong style="color:var(--primary);">₹{{ "%.2f"|format(p.net_income) }}</strong>
+              <span>Investments / Withdrawals / Settled:</span><span>+₹{{ "%.2f"|format(p.investments) }} / -₹{{ "%.2f"|format(p.withdrawals) }} / -₹{{ "%.2f"|format(p.settled) }}</span>
+              <span><strong>Unpaid Settlement (Cash Basis):</strong></span><strong style="color:var(--accent-deep);">₹{{ "%.2f"|format(p.unpaid_settlement) }}</strong>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <div class="sr-grid-2">
+          <!-- Configure Partnership Rule -->
+          <form method="post" action="{{ url_for('manager.manager_expenses') }}" class="sr-stack" style="padding:12px;border:1px solid var(--border);border-radius:10px;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="save_partnership">
+            <strong>Configure Partnership Split Rules</strong>
+            <div class="sr-form-grid">
+              <label class="sr-field"><span>Partner 1 Name</span><input type="text" name="partner1_name" value="{{ partnership.rule.partner1_name }}"></label>
+              <label class="sr-field"><span>Partner 1 %</span><input type="number" step="0.1" name="partner1_pct" value="{{ partnership.rule.partner1_pct }}"></label>
+              <label class="sr-field"><span>Partner 2 Name</span><input type="text" name="partner2_name" value="{{ partnership.rule.partner2_name }}"></label>
+              <label class="sr-field"><span>Partner 2 %</span><input type="number" step="0.1" name="partner2_pct" value="{{ partnership.rule.partner2_pct }}"></label>
+              <label class="sr-field"><span>Gas % Paid by P1</span><input type="number" step="0.1" name="gas_split_p1_pct" value="{{ partnership.rule.gas_split_p1_pct }}"></label>
+              <label class="sr-field"><span>Effective Date</span><input type="date" name="effective_from" value="{{ today_iso }}"></label>
+            </div>
+            <input type="hidden" name="veg_payer" value="partner1">
+            <input type="hidden" name="grocery_payer" value="partner2">
+            <button type="submit" class="sr-btn sr-btn-outline">Update Partnership Rule</button>
+          </form>
+
+          <!-- Record Partner Investment / Withdrawal / Settlement -->
+          <form method="post" action="{{ url_for('manager.manager_expenses') }}" class="sr-stack" style="padding:12px;border:1px solid var(--border);border-radius:10px;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="add_partner_ledger">
+            <strong>Record Partner Settlement / Investment / Withdrawal</strong>
+            <div class="sr-form-grid">
+              <label class="sr-field"><span>Date</span><input type="date" name="entry_date" value="{{ today_iso }}"></label>
+              <label class="sr-field"><span>Partner</span>
+                <select name="partner_name">
+                  <option value="{{ partnership.partner1.name }}">{{ partnership.partner1.name }}</option>
+                  <option value="{{ partnership.partner2.name }}">{{ partnership.partner2.name }}</option>
+                </select>
+              </label>
+              <label class="sr-field"><span>Type</span>
+                <select name="entry_type">
+                  <option value="settlement">Settlement</option>
+                  <option value="investment">Investment</option>
+                  <option value="withdrawal">Withdrawal</option>
+                  <option value="reimbursement">Reimbursement</option>
+                </select>
+              </label>
+              <label class="sr-field"><span>Amount (₹)</span><input type="number" step="0.01" min="1" name="amount" required></label>
+            </div>
+            <label class="sr-field"><span>Note</span><input type="text" name="note" placeholder="e.g. Monthly settlement via UPI"></label>
+            <button type="submit" class="sr-btn sr-btn-primary">Save Partner Entry</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Expense History Table -->
+      <section class="sr-card">
+        <h2 class="sr-card-title" style="margin-bottom:10px;">Expense Ledger</h2>
+        <div class="sr-table-wrap">
+          <table class="sr-table">
+            <thead><tr><th>Date</th><th>Category</th><th>Paid By</th><th>Method</th><th>Description</th><th>Amount</th><th>Action</th></tr></thead>
+            <tbody>
+              {% for e in metrics.expenses %}
+              <tr>
+                <td>{{ e.expense_date }}</td>
+                <td><span class="sr-pill">{{ e.category }}</span>{% if e.is_recurring %} <span class="sr-pill sr-pill-accent">Monthly</span>{% endif %}</td>
+                <td>{{ e.paid_by }}</td>
+                <td>{{ e.payment_method }}</td>
+                <td>{{ e.description }}</td>
+                <td><strong>₹{{ "%.2f"|format(e.amount) }}</strong></td>
+                <td>
+                  <form method="post" action="{{ url_for('manager.manager_expenses') }}" style="margin:0;">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="delete_expense">
+                    <input type="hidden" name="expense_id" value="{{ e.id }}">
+                    <button type="submit" class="sr-btn sr-btn-danger sr-btn-sm">Delete</button>
+                  </form>
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="7" class="sr-muted">No expenses recorded in this period.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<nav class="sr-mobile-nav">
+  <a href="{{ url_for('manager.manager_dashboard') }}"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+  <a href="{{ url_for('manager.manager_customers') }}"><i data-lucide="users"></i><span>Customers</span></a>
+  <a href="{{ url_for('manager.manager_expenses') }}" class="active"><i data-lucide="pie-chart"></i><span>Expenses</span></a>
+  <a href="{{ url_for('manager.manager_dashboard') }}#sec-bills"><i data-lucide="wallet"></i><span>Bills</span></a>
+</nav>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CAT_TOTALS = {{ metrics.category_totals | tojson }};
+document.addEventListener('DOMContentLoaded', () => {
+  if (!window.Chart) return;
+  const labels = Object.keys(CAT_TOTALS);
+  const values = Object.values(CAT_TOTALS);
+  new Chart(document.getElementById('chExpCats'), {
+    type: 'doughnut',
+    data: { labels: labels.length ? labels : ['No Expenses Yet'], datasets: [{ data: values.length ? values : [1], backgroundColor: ['#012D1D','#D96B27','#2D9D6F','#A13F23','#E8A87C','#414844','#F59E0B','#3B82F6','#8B5CF6'] }] },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+});
+</script>
+{% endblock %}

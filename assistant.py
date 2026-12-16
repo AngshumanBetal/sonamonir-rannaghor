@@ -5,9 +5,15 @@ import re
 import time
 import urllib.error
 import urllib.request
-from datetime import date
+from datetime import timedelta
 
 from sheets_sync import format_display_date, format_month_label
+from sonamonir.services.billing import calculate_customer_balances, get_all_customer_names
+from sonamonir.services.expenses import (
+    calculate_expense_and_profit_metrics,
+    calculate_partnership_settlement,
+)
+from sonamonir.utils import D, fmt_inr, to_float, today_ist
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +74,30 @@ def is_gemini_configured(db=None) -> bool:
     return bool(get_gemini_api_key(db))
 
 
+def _load_menu_with_prices(db, menu_items: list[str]) -> list[dict]:
+    rows = db.execute(
+        "SELECT name, price, category, is_available FROM menu_items ORDER BY id"
+    ).fetchall()
+    row_map = {r["name"]: dict(r) for r in rows}
+    out = []
+    for item in menu_items:
+        meta = row_map.get(item, {})
+        price = to_float(meta.get("price", DEFAULT_ITEM_AVG_PRICE.get(item, 55)))
+        out.append(
+            {
+                "name": item,
+                "category": meta.get("category", "Lunch / Noon"),
+                "price": price,
+                "price_hint": DEFAULT_ITEM_PRICE_HINTS.get(item, f"₹{price:.0f}"),
+                "approx_price": price,
+                "is_available": int(meta.get("is_available", 1)),
+            }
+        )
+    return out
+
+
 def build_public_context(menu_items: list[str]) -> dict:
-    """Context for non-logged-in visitors (menu and ordering instructions only, no private data)."""
+    """Context for non-logged-in visitors (menu only, zero personal data)."""
     return {
         "authenticated": False,
         "restaurant": "Sonamonir Rannaghor",
@@ -86,9 +114,14 @@ def build_public_context(menu_items: list[str]) -> dict:
 
 
 def build_customer_context(db, customer_row, menu_items: list[str]) -> dict:
-    """Collect only the authenticated customer's own meal, bill, payment, and order context."""
+    """Collect verified, privacy-scoped financial and meal context for the logged-in customer."""
     full_name = customer_row["full_name"]
     username = customer_row["username"]
+
+    today = today_ist()
+    yesterday_iso = (today - timedelta(days=1)).isoformat()
+    current_ym = today.strftime("%Y-%m")
+    prev_ym = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
 
     monthly_rows = db.execute(
         """
@@ -100,7 +133,7 @@ def build_customer_context(db, customer_row, menu_items: list[str]) -> dict:
             SUM(amount) AS total,
             COUNT(DISTINCT meal_date) AS active_days
         FROM meal_entries
-        WHERE customer_name = ?
+        WHERE customer_name = ? AND COALESCE(is_cancelled, 0) = 0
         GROUP BY ym
         ORDER BY ym DESC
         """,
@@ -111,28 +144,36 @@ def build_customer_context(db, customer_row, menu_items: list[str]) -> dict:
         {
             "ym": r["ym"],
             "label": format_month_label(r["ym"]),
-            "morning": round(float(r["morning_total"] or 0.0), 2),
-            "noon": round(float(r["noon_total"] or 0.0), 2),
-            "night": round(float(r["night_total"] or 0.0), 2),
-            "total": round(float(r["total"] or 0.0), 2),
+            "morning": to_float(r["morning_total"]),
+            "noon": to_float(r["noon_total"]),
+            "night": to_float(r["night_total"]),
+            "total": to_float(r["total"]),
             "active_days": int(r["active_days"] or 0),
         }
         for r in monthly_rows
     ]
 
-    paid_row = db.execute(
-        "SELECT COALESCE(SUM(amount), 0) AS total_paid FROM payments WHERE customer_name = ?",
-        (full_name,),
-    ).fetchone()
-    total_paid = round(float(paid_row["total_paid"] or 0.0), 2) if paid_row else 0.0
-    all_time_total = round(sum(m["total"] for m in monthly), 2)
-    balance_due = round(all_time_total - total_paid, 2)
+    balances = calculate_customer_balances(db, [full_name])
+    bal = balances["by_name"].get(full_name, {})
+
+    yesterday_rows = db.execute(
+        """
+        SELECT slot, item_name, amount
+        FROM meal_entries
+        WHERE customer_name = ? AND meal_date = ? AND COALESCE(is_cancelled, 0) = 0
+        """,
+        (full_name, yesterday_iso),
+    ).fetchall()
+    yesterday_meals = [
+        {"slot": r["slot"], "item_name": r["item_name"] or "Meal", "amount": to_float(r["amount"])}
+        for r in yesterday_rows
+    ]
 
     fav_rows = db.execute(
         """
         SELECT item_name, COUNT(*) AS times_ordered, ROUND(AVG(amount), 2) AS avg_price
         FROM meal_entries
-        WHERE customer_name = ? AND item_name != ''
+        WHERE customer_name = ? AND COALESCE(is_cancelled, 0) = 0 AND item_name != ''
         GROUP BY item_name
         ORDER BY times_ordered DESC
         LIMIT 5
@@ -143,7 +184,7 @@ def build_customer_context(db, customer_row, menu_items: list[str]) -> dict:
         {
             "item_name": r["item_name"],
             "count": int(r["times_ordered"]),
-            "avg_price": round(float(r["avg_price"] or 0.0), 2),
+            "avg_price": to_float(r["avg_price"]),
         }
         for r in fav_rows
     ]
@@ -152,7 +193,7 @@ def build_customer_context(db, customer_row, menu_items: list[str]) -> dict:
         """
         SELECT meal_date, slot, amount, item_name
         FROM meal_entries
-        WHERE customer_name = ?
+        WHERE customer_name = ? AND COALESCE(is_cancelled, 0) = 0
         ORDER BY meal_date DESC, id DESC
         LIMIT 12
         """,
@@ -162,7 +203,7 @@ def build_customer_context(db, customer_row, menu_items: list[str]) -> dict:
         {
             "date": format_display_date(r["meal_date"]),
             "slot": r["slot"],
-            "amount": round(float(r["amount"] or 0.0), 2),
+            "amount": to_float(r["amount"]),
             "item_name": r["item_name"] or "",
         }
         for r in recent_rows
@@ -190,38 +231,58 @@ def build_customer_context(db, customer_row, menu_items: list[str]) -> dict:
         for r in order_rows
     ]
 
+    cur_month_spend = next((m["total"] for m in monthly if m["ym"] == current_ym), 0.0)
+    prev_month_spend = next((m["total"] for m in monthly if m["ym"] == prev_ym), 0.0)
+
     return {
         "authenticated": True,
         "full_name": full_name,
-        "username": username,
-        "all_time_total": all_time_total,
-        "total_paid": total_paid,
-        "balance_due": balance_due,
+        "today": today.isoformat(),
+        "current_month": format_month_label(current_ym),
+        "previous_month": format_month_label(prev_ym),
+        "current_month_bill": cur_month_spend,
+        "previous_month_bill": prev_month_spend,
+        "all_time_total": bal.get("meal_charges", to_float(sum(D(m["total"]) for m in monthly))),
+        "total_paid": bal.get("verified_paid", 0.0),
+        "balance_due": bal.get("due", 0.0),
+        "advance_credit": bal.get("advance", 0.0),
         "monthly": monthly,
+        "yesterday_date": format_display_date(yesterday_iso),
+        "yesterday_meals": yesterday_meals,
         "favorite_dishes": favorite_dishes,
         "recent_meals": recent_meals,
         "orders": orders,
-        "menu_items": [
-            {
-                "name": item,
-                "price_hint": DEFAULT_ITEM_PRICE_HINTS.get(item, "Custom rate"),
-                "approx_price": DEFAULT_ITEM_AVG_PRICE.get(item, 55),
-            }
-            for item in menu_items
-        ],
+        "menu_items": _load_menu_with_prices(db, menu_items),
     }
 
 
 def build_manager_context(db, customers: list[str], menu_items: list[str]) -> dict:
-    """Build grounded kitchen analytics context for the Manager AI Copilot."""
+    """Build grounded kitchen, expense, balance, and partnership analytics for Manager AI."""
+    today = today_ist()
+    today_iso = today.isoformat()
+    cur_ym = today.strftime("%Y-%m")
+    prev_ym = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    cur_start = today.replace(day=1).isoformat()
+    prev_end = (today.replace(day=1) - timedelta(days=1)).isoformat()
+    prev_start = (today.replace(day=1) - timedelta(days=1)).replace(day=1).isoformat()
+
+    today_row = db.execute(
+        "SELECT COALESCE(SUM(amount), 0) AS rev, COUNT(*) AS cnt FROM meal_entries WHERE meal_date = ? AND COALESCE(is_cancelled, 0) = 0",
+        (today_iso,),
+    ).fetchone()
+
+    cur_metrics = calculate_expense_and_profit_metrics(db, start_date=cur_start, end_date=today_iso)
+    prev_metrics = calculate_expense_and_profit_metrics(db, start_date=prev_start, end_date=prev_end)
+    all_metrics = calculate_expense_and_profit_metrics(db)
+    balances = calculate_customer_balances(db, get_all_customer_names(db, customers))
+    settlement = calculate_partnership_settlement(db, start_date=cur_start, end_date=today_iso)
+    all_settlement = calculate_partnership_settlement(db)
+
     monthly_rows = db.execute(
         """
-        SELECT
-            substr(meal_date, 1, 7) AS ym,
-            SUM(amount) AS total,
-            COUNT(DISTINCT meal_date) AS active_days,
-            COUNT(*) AS meal_count
+        SELECT substr(meal_date, 1, 7) AS ym, SUM(amount) AS total, COUNT(DISTINCT meal_date) AS active_days, COUNT(*) AS meal_count
         FROM meal_entries
+        WHERE COALESCE(is_cancelled, 0) = 0
         GROUP BY ym
         ORDER BY ym DESC
         """
@@ -230,54 +291,25 @@ def build_manager_context(db, customers: list[str], menu_items: list[str]) -> di
         {
             "ym": r["ym"],
             "label": format_month_label(r["ym"]),
-            "total": round(float(r["total"] or 0.0), 2),
+            "total": to_float(r["total"]),
             "active_days": int(r["active_days"] or 0),
             "meal_count": int(r["meal_count"] or 0),
         }
         for r in monthly_rows
     ]
 
-    cust_rows = db.execute(
-        "SELECT customer_name, SUM(amount) AS billed, COUNT(*) AS meals FROM meal_entries GROUP BY customer_name"
-    ).fetchall()
-    billed_map = {r["customer_name"]: round(float(r["billed"] or 0.0), 2) for r in cust_rows}
-    meals_map = {r["customer_name"]: int(r["meals"] or 0) for r in cust_rows}
-
-    pay_rows = db.execute(
-        "SELECT customer_name, SUM(amount) AS paid FROM payments GROUP BY customer_name"
-    ).fetchall()
-    paid_map = {r["customer_name"]: round(float(r["paid"] or 0.0), 2) for r in pay_rows}
-
-    customer_summary = []
-    for cname in customers:
-        billed = billed_map.get(cname, 0.0)
-        paid = paid_map.get(cname, 0.0)
-        customer_summary.append(
-            {
-                "name": cname,
-                "meals": meals_map.get(cname, 0),
-                "billed": billed,
-                "paid": paid,
-                "due": round(billed - paid, 2),
-            }
-        )
-
     top_dishes_rows = db.execute(
         """
         SELECT item_name, COUNT(*) AS cnt, SUM(amount) AS revenue
         FROM meal_entries
-        WHERE item_name != ''
+        WHERE COALESCE(is_cancelled, 0) = 0 AND item_name != ''
         GROUP BY item_name
         ORDER BY cnt DESC
         LIMIT 6
         """
     ).fetchall()
     top_dishes = [
-        {
-            "item_name": r["item_name"],
-            "count": int(r["cnt"]),
-            "revenue": round(float(r["revenue"] or 0.0), 2),
-        }
+        {"item_name": r["item_name"], "count": int(r["cnt"]), "revenue": to_float(r["revenue"])}
         for r in top_dishes_rows
     ]
 
@@ -286,12 +318,33 @@ def build_manager_context(db, customers: list[str], menu_items: list[str]) -> di
     ).fetchone()["cnt"]
 
     return {
-        "today": date.today().isoformat(),
-        "grand_total_billed": round(sum(m["total"] for m in monthly), 2),
-        "total_collected": round(sum(paid_map.values()), 2),
+        "today": format_display_date(today_iso),
+        "today_revenue": to_float(today_row["rev"]),
+        "today_meals": int(today_row["cnt"] or 0),
+        "current_month_label": format_month_label(cur_ym),
+        "current_month": cur_metrics,
+        "previous_month_label": format_month_label(prev_ym),
+        "previous_month": prev_metrics,
+        "grand_total_billed": all_metrics["gross_revenue"],
+        "total_collected": balances["total_verified_paid"],
+        "total_due": balances["total_due"],
+        "total_advance": balances["total_advance"],
+        "all_time_expenses": all_metrics["total_expenses"],
+        "all_time_net_profit": all_metrics["net_profit"],
         "pending_orders": int(pending_count),
+        "customers_with_dues": [
+            {"name": c["name"], "due": c["due"], "advance": c["advance"], "billed": c["meal_charges"], "paid": c["verified_paid"]}
+            for c in balances["customers"]
+        ],
+        "partnership_current_month": {
+            "partner1": settlement["partner1"],
+            "partner2": settlement["partner2"],
+        },
+        "partnership_all_time": {
+            "partner1": all_settlement["partner1"],
+            "partner2": all_settlement["partner2"],
+        },
         "monthly": monthly,
-        "customers": customer_summary,
         "top_dishes": top_dishes,
         "menu_items": menu_items,
     }
@@ -326,6 +379,8 @@ def _try_parse_chat_order(message: str, menu_items: list[str]) -> dict | None:
             "suggest",
             "recommend",
             "under",
+            "yesterday",
+            "gotokal",
         )
     ):
         return None
@@ -347,7 +402,7 @@ def _try_parse_chat_order(message: str, menu_items: list[str]) -> dict | None:
     qty_match = re.search(r"\b([1-9])\s*(?:x|plate|plates|ta)?\b", lower)
     quantity = int(qty_match.group(1)) if qty_match else 1
     return {
-        "order_date": date.today().isoformat(),
+        "order_date": today_ist().isoformat(),
         "slot": slot,
         "item_name": matched_item,
         "quantity": quantity,
@@ -380,11 +435,11 @@ def parse_manager_log_command(
     amt_match = re.search(r"(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)", lower)
     if not amt_match:
         return None
-    amount = round(float(amt_match.group(1)), 2)
+    amount = to_float(amt_match.group(1))
 
     item_name = _match_dish_name(message, menu_items) or ""
     return {
-        "meal_date": date.today().isoformat(),
+        "meal_date": today_ist().isoformat(),
         "customer_name": matched_customer,
         "slot": slot,
         "amount": amount,
@@ -411,7 +466,7 @@ def _request_gemini_model(
     disable_thinking: bool,
     max_tokens: int = 1024,
 ) -> tuple[str | None, str | None]:
-    gen_config: dict = {"temperature": 0.4, "maxOutputTokens": max_tokens}
+    gen_config: dict = {"temperature": 0.35, "maxOutputTokens": max_tokens}
     if disable_thinking:
         gen_config["thinkingConfig"] = {"thinkingBudget": 0}
 
@@ -483,14 +538,14 @@ def _call_gemini(
     if persona == "manager":
         role_note = (
             "You are the Kitchen Operations AI Copilot for the manager of Sonamonir Rannaghor. "
-            "Provide crisp, accurate revenue, customer balance, top dish, and operational insights "
-            "using ONLY numbers from the JSON context. Format all amounts in INR (₹)."
+            "Use ONLY backend-computed figures in the JSON context; NEVER invent or recalculate financial numbers. "
+            "Format all amounts in INR (₹). Always ask for confirmation before modifying financial records."
         )
     elif context.get("authenticated"):
         role_note = (
-            "Only state numbers, dates, meals, payments, and orders present in the JSON context below. "
-            "Format all currency amounts in INR (₹). If the customer wants to place an order, guide them "
-            "to '1. Select & Order Food' or mention they can type e.g. 'order ডিম ভাত night'."
+            "Only state numbers, dates, meals, payments, dues, and orders present in the JSON context below. "
+            "Never invent figures. Format all currency amounts in INR (₹). If the customer wants to order, "
+            "guide them to Order Food or tell them they can type e.g. 'order ডিম ভাত night'."
         )
     else:
         role_note = (
@@ -500,7 +555,7 @@ def _call_gemini(
 
     system_text = (
         "You are Sonamonir Rannaghor's Personal Meal & Kitchen Assistant. "
-        "Reply concisely and helpfully in the same language style the user uses (English, Bengali, or Banglish). "
+        "Support English, Bengali (বাংলা), and Romanized Bengali (Banglish), matching the user's language style concisely. "
         f"{role_note}\n\n"
         f"Context:\n{json.dumps(context, ensure_ascii=False)}"
     )
@@ -524,7 +579,7 @@ def _local_public_reply(message: str, context: dict) -> str:
 
     if any(
         k in lower
-        for k in ("menu", "item", "khabar", "price", "dam", "rate", "dish", "eat", "lunch", "dinner", "suggest")
+        for k in ("menu", "item", "khabar", "price", "dam", "rate", "dish", "eat", "lunch", "dinner", "suggest", "খাবার", "মেনু")
     ):
         return (
             "Sonamonir Rannaghor Menu:\n"
@@ -532,15 +587,14 @@ def _local_public_reply(message: str, context: dict) -> str:
             + "\n\nClick 'Customer Login' to view your monthly bill and place an order!"
         )
 
-    if re.search(r"\b(how|order|kivabe|login|sign in|account)\b", lower):
+    if re.search(r"\b(how|order|kivabe|login|sign in|account|register)\b", lower):
         return (
             "To view your monthly khata and order meals:\n"
-            "1. Click 'Customer Login' on this page.\n"
-            "2. Sign in with your username (e.g. jeet, partha, pallav, hemanta, sayan; password <username>123).\n"
-            "3. Pick any dish in '1. Select & Order Food', choose Morning/Noon/Night, and click 'Place Order'."
+            "1. Click 'Customer Login' on this page (use Password, Gmail OTP, or Register).\n"
+            "2. Pick any dish in 'Select & Order Food', choose Breakfast/Lunch/Dinner, and click 'Place Order'."
         )
 
-    if any(k in lower for k in ("bill", "hisab", "khata", "total", "due", "koto")):
+    if any(k in lower for k in ("bill", "hisab", "khata", "total", "due", "koto", "বিল", "হিসাব")):
         return (
             "Your personal monthly bill and Daily Meal Khata are private. "
             "Please click 'Customer Login' and sign in to check your exact monthly total."
@@ -548,15 +602,15 @@ def _local_public_reply(message: str, context: dict) -> str:
 
     if re.search(r"\b(hi|hello|hey|hlo|kemon|namaskar|salam)\b", lower):
         return (
-            "Hello! Welcome to Sonamonir Rannaghor. "
-            "Ask me about our menu & prices, how to order food, or sign in via 'Customer Login' to check your monthly meals."
+            "Hello! Welcome to Sonamonir Rannaghor (সোনামণির রান্নাঘর). "
+            "Ask me about our menu & prices, how to order food, or sign in via 'Customer Login'."
         )
 
     return (
-        "Welcome to Sonamonir Rannaghor! Here is what I can help with right now:\n"
-        "• Ask 'Show menu & prices' for today's tiffin items\n"
-        "• Ask 'How do I order food?' for step-by-step login & ordering help\n"
-        "• Sign in via 'Customer Login' to unlock your personal monthly bill & quick ordering."
+        "Welcome to Sonamonir Rannaghor! Ask me:\n"
+        "• 'Show menu & prices' for today's tiffin items\n"
+        "• 'How do I order food?' for login & ordering steps\n"
+        "• Sign in via 'Customer Login' to check your bill, dues, and yesterday's meals."
     )
 
 
@@ -565,8 +619,28 @@ def _local_assistant_reply(message: str, context: dict) -> str:
     name = context["full_name"]
     monthly = context["monthly"]
 
+    # Yesterday's meal query
+    if any(k in lower for k in ("yesterday", "gotokal", "কালকে", "গতকাল")):
+        y_meals = context.get("yesterday_meals") or []
+        if not y_meals:
+            return f"{name}, no meals were recorded for yesterday ({context['yesterday_date']})."
+        lines = [f"• {m['slot'].capitalize()}: {m['item_name']} — {fmt_inr(m['amount'])}" for m in y_meals]
+        return f"Your meals on {context['yesterday_date']}:\n" + "\n".join(lines)
+
+    # Previous month's bill
+    if any(k in lower for k in ("previous month", "last month", "ager mas", "আগের মাস")):
+        prev_label = context["previous_month"]
+        match = next((m for m in monthly if m["label"] == prev_label), None)
+        if match:
+            return (
+                f"{name}, your {match['label']} bill was {fmt_inr(match['total'])} "
+                f"across {match['active_days']} days "
+                f"(Morning {fmt_inr(match['morning'], False)}, Noon {fmt_inr(match['noon'], False)}, Night {fmt_inr(match['night'], False)})."
+            )
+        return f"No meals recorded for {prev_label}."
+
     # Budget / meal recommendation
-    if any(k in lower for k in ("suggest", "recommend", "under", "what should i eat", "ki khabo")):
+    if any(k in lower for k in ("suggest", "recommend", "under", "what should i eat", "ki khabo", "কী খাব")):
         budget_match = re.search(r"(\d+)", lower)
         budget = int(budget_match.group(1)) if budget_match else None
         candidates = context["menu_items"]
@@ -575,32 +649,30 @@ def _local_assistant_reply(message: str, context: dict) -> str:
             if affordable:
                 lines = "\n".join(f"• {m['name']} ({m['price_hint']})" for m in affordable)
                 return f"Meals around or under ₹{budget}:\n{lines}\n\nSay e.g. 'order {affordable[0]['name']} night' to book!"
-            return f"Closest affordable option is সবজি ভাত (₹40–₹45) or রুটি আলুরদম (₹37–₹61)."
+            return "Closest affordable options are সবজি ভাত (₹40–₹45) or রুটি আলুরদম (₹37–₹61)."
         favs = context.get("favorite_dishes") or []
         if favs:
             top = favs[0]
             return (
                 f"Based on your history, your top dish is {top['item_name']} "
-                f"(ordered {top['count']} times, avg ₹{top['avg_price']:.0f}). "
+                f"(ordered {top['count']} times, avg {fmt_inr(top['avg_price'], False)}). "
                 "Want to order it? Type e.g. 'order ডিম ভাত night'."
             )
 
-    # Dish count query ("how many times did I eat ডিম ভাত")
     matched_dish = _match_dish_name(message, [m["name"] for m in context["menu_items"]])
     if matched_dish and any(k in lower for k in ("how many", "count", "koybar", "times")):
         fav = next((f for f in context.get("favorite_dishes", []) if f["item_name"] == matched_dish), None)
         if fav:
-            return f"You have had {matched_dish} {fav['count']} times (avg ₹{fav['avg_price']:.2f})."
+            return f"You have had {matched_dish} {fav['count']} times (avg {fmt_inr(fav['avg_price'])})."
         return f"No recorded meals found for {matched_dish} in your history yet."
 
-    # Compare months
     if "compare" in lower and len(monthly) >= 2:
         cur, prev = monthly[0], monthly[1]
-        diff = round(cur["total"] - prev["total"], 2)
-        direction = f"+₹{diff:.2f} higher" if diff >= 0 else f"₹{abs(diff):.2f} lower"
+        diff = D(cur["total"]) - D(prev["total"])
+        direction = f"+{fmt_inr(diff)} higher" if diff >= 0 else f"{fmt_inr(abs(diff))} lower"
         return (
-            f"{cur['label']} (₹{cur['total']:.2f} across {cur['active_days']} days) vs "
-            f"{prev['label']} (₹{prev['total']:.2f} across {prev['active_days']} days): {direction}."
+            f"{cur['label']} ({fmt_inr(cur['total'])} across {cur['active_days']} days) vs "
+            f"{prev['label']} ({fmt_inr(prev['total'])} across {prev['active_days']} days): {direction}."
         )
 
     month_aliases = {"oct": "2026-10", "nov": "2026-11", "dec": "2026-12"}
@@ -609,29 +681,33 @@ def _local_assistant_reply(message: str, context: dict) -> str:
             match = next((m for m in monthly if m["ym"] == ym), None)
             if match:
                 return (
-                    f"{name}, your {match['label']} total is ₹{match['total']:.2f} "
+                    f"{name}, your {match['label']} total is {fmt_inr(match['total'])} "
                     f"across {match['active_days']} days "
-                    f"(Morning ₹{match['morning']:.0f}, Noon ₹{match['noon']:.0f}, Night ₹{match['night']:.0f})."
+                    f"(Morning {fmt_inr(match['morning'], False)}, Noon {fmt_inr(match['noon'], False)}, Night {fmt_inr(match['night'], False)})."
                 )
             return f"No meals recorded for {format_month_label(ym)} yet."
 
-    if any(k in lower for k in ("menu", "item", "khabar", "price", "dam", "rate", "dish")):
+    if any(k in lower for k in ("menu", "item", "khabar", "price", "dam", "rate", "dish", "মেনু")):
         lines = [f"• {m['name']} ({m['price_hint']})" for m in context["menu_items"]]
         if not lines:
             return "No menu items are synced yet."
+        return "Available items in Sonamonir Rannaghor:\n" + "\n".join(lines)
+
+    if any(k in lower for k in ("this month", "current month", "ei mas", "এই মাস")):
         return (
-            "Available items in Sonamonir Rannaghor:\n"
-            + "\n".join(lines)
-            + "\n\nSelect any item in '1. Select & Order Food' or type e.g. 'order ডিম ভাত night'."
+            f"{name}, your {context['current_month']} meal bill so far is {fmt_inr(context['current_month_bill'])}. "
+            f"Overall due: {fmt_inr(context['balance_due'])}."
         )
 
-    if any(k in lower for k in ("bill", "total", "koto", "hisab", "khata", "due", "paid", "credit", "month", "spend")):
+    if any(k in lower for k in ("bill", "total", "koto", "hisab", "khata", "due", "paid", "credit", "month", "spend", "বিল", "বাকি")):
         if not monthly:
             return f"{name}, you have ₹0.00 billed so far."
-        summary = ", ".join(f"{m['label']}: ₹{m['total']:.2f}" for m in monthly)
+        summary = ", ".join(f"{m['label']}: {fmt_inr(m['total'])}" for m in monthly)
         return (
-            f"{name}, your total billed is ₹{context['all_time_total']:.2f}, "
-            f"paid ₹{context['total_paid']:.2f}, balance due ₹{context['balance_due']:.2f}.\n"
+            f"{name}, total meal charges: {fmt_inr(context['all_time_total'])}, "
+            f"verified paid: {fmt_inr(context['total_paid'])}, "
+            f"outstanding due: {fmt_inr(context['balance_due'])}, "
+            f"advance credit: {fmt_inr(context['advance_credit'])}.\n"
             f"Monthly breakdown: {summary}."
         )
 
@@ -640,7 +716,7 @@ def _local_assistant_reply(message: str, context: dict) -> str:
         if not recent:
             return "You don't have any recorded meals yet."
         lines = [
-            f"• {m['date']} ({m['slot'].capitalize()}): {m['item_name'] or 'Meal'} — ₹{m['amount']:.2f}"
+            f"• {m['date']} ({m['slot'].capitalize()}): {m['item_name'] or 'Meal'} — {fmt_inr(m['amount'])}"
             for m in recent
         ]
         return "Your latest meals:\n" + "\n".join(lines)
@@ -655,51 +731,84 @@ def _local_assistant_reply(message: str, context: dict) -> str:
             if orders
             else "No placed orders yet."
         )
-        return (
-            f"Your recent orders:\n{order_text}\n\n"
-            "To place a new order, use '1. Select & Order Food' above or type 'order ডিম ভাত night'."
-        )
+        return f"Your recent orders:\n{order_text}"
 
     return (
-        f"Hi {name}! Total billed: ₹{context['all_time_total']:.2f} · Balance due: ₹{context['balance_due']:.2f}.\n"
-        "Ask about your monthly bill, compare months, ask for meal suggestions under ₹50, or type 'order ডিম ভাত night'."
+        f"Hi {name}! Meal charges: {fmt_inr(context['all_time_total'])} · "
+        f"Paid: {fmt_inr(context['total_paid'])} · Due: {fmt_inr(context['balance_due'])}.\n"
+        "Ask about your current/previous month bill, yesterday's meal, budget suggestions, or type 'order ডিম ভাত night'."
     )
 
 
 def _local_manager_reply(message: str, context: dict) -> str:
     lower = message.lower().strip()
-    customers = context["customers"]
-    monthly = context["monthly"]
+    cur = context["current_month"]
+    prev = context["previous_month"]
+    p1 = context["partnership_all_time"]["partner1"]
+    p2 = context["partnership_all_time"]["partner2"]
 
-    if any(k in lower for k in ("insight", "summary", "overview", "report", "analyze", "highest")):
-        top_cust = max(customers, key=lambda c: c["billed"], default=None)
-        top_dish = context["top_dishes"][0] if context["top_dishes"] else None
-        latest_m = monthly[0] if monthly else None
-        parts = [
-            f"Kitchen Revenue: ₹{context['grand_total_billed']:.2f} billed · ₹{context['total_collected']:.2f} collected · {context['pending_orders']} pending orders."
-        ]
-        if latest_m:
-            parts.append(f"Latest month ({latest_m['label']}): ₹{latest_m['total']:.2f} across {latest_m['active_days']} active days.")
-        if top_cust:
-            parts.append(f"Top member: {top_cust['name']} (₹{top_cust['billed']:.2f} billed, ₹{top_cust['due']:.2f} due).")
-        if top_dish:
-            parts.append(f"Most ordered dish: {top_dish['item_name']} ({top_dish['count']} orders, ₹{top_dish['revenue']:.2f}).")
-        return "\n".join(parts)
+    if "today" in lower and any(k in lower for k in ("revenue", "sale", "meal", "income", "ajke")):
+        return (
+            f"Today ({context['today']}): {fmt_inr(context['today_revenue'])} revenue across "
+            f"{context['today_meals']} meals. Pending orders: {context['pending_orders']}."
+        )
 
-    if any(k in lower for k in ("due", "balance", "payment", "unpaid", "owes")):
+    if any(k in lower for k in ("partner", "settlement", "angshuman", "split")):
+        return (
+            f"Partnership Settlement (All-Time Gross {fmt_inr(context['grand_total_billed'])}):\n"
+            f"• {p1['name']} ({p1['share_pct']}%): Share {fmt_inr(p1['gross_share'])}, Assigned Expenses {fmt_inr(p1['assigned_expenses'])}, Net Income {fmt_inr(p1['net_income'])}, Unpaid Settlement {fmt_inr(p1['unpaid_settlement'])}\n"
+            f"• {p2['name']} ({p2['share_pct']}%): Share {fmt_inr(p2['gross_share'])}, Assigned Expenses {fmt_inr(p2['assigned_expenses'])}, Net Income {fmt_inr(p2['net_income'])}, Unpaid Settlement {fmt_inr(p2['unpaid_settlement'])}"
+        )
+
+    if any(k in lower for k in ("reduce", "save", "cost", "tip")):
+        cats = cur["category_totals"] or context["current_month"]["all_category_totals"]
+        top_cat = max(cats.items(), key=lambda kv: kv[1], default=("None", 0))
+        return (
+            f"Expense Optimization Summary:\n"
+            f"• Cost per meal (all-time): {fmt_inr(D(context['all_time_expenses']) / max(1, sum(m['meal_count'] for m in context['monthly'])))} · Profit margin: {cur['margin_pct']}%\n"
+            f"• Top expense category in {context['current_month_label']}: {top_cat[0]} ({fmt_inr(top_cat[1])}).\n"
+            "• Actionable steps: batch-buy Vegetables & Grocery weekly, track Cooking gas refill intervals, and confirm meal orders before cutoff time to avoid waste."
+        )
+
+    if any(k in lower for k in ("expense", "profit", "margin", "loss", "compare")):
+        return (
+            f"{context['current_month_label']}: Billed {fmt_inr(cur['gross_revenue'])}, Expenses {fmt_inr(cur['total_expenses'])}, Net Profit {fmt_inr(cur['net_profit'])} ({cur['margin_pct']}% margin).\n"
+            f"{context['previous_month_label']}: Billed {fmt_inr(prev['gross_revenue'])}, Expenses {fmt_inr(prev['total_expenses'])}, Net Profit {fmt_inr(prev['net_profit'])}.\n"
+            f"All-Time Profit: {fmt_inr(context['all_time_net_profit'])} (Collected {fmt_inr(context['total_collected'])})."
+        )
+
+    if any(k in lower for k in ("due", "balance", "payment", "unpaid", "owes", "who")):
         lines = [
-            f"• {c['name']}: Billed ₹{c['billed']:.2f}, Paid ₹{c['paid']:.2f}, Due ₹{c['due']:.2f}"
-            for c in customers
+            f"• {c['name']}: Due {fmt_inr(c['due'])}, Advance {fmt_inr(c['advance'])} (Billed {fmt_inr(c['billed'])}, Paid {fmt_inr(c['paid'])})"
+            for c in context["customers_with_dues"]
         ]
-        return "Customer Balances:\n" + "\n".join(lines)
+        return (
+            f"Total Outstanding Due: {fmt_inr(context['total_due'])} · Total Advance: {fmt_inr(context['total_advance'])}\n"
+            + "\n".join(lines)
+        )
 
     if any(k in lower for k in ("dish", "popular", "top", "menu")):
-        lines = [f"• {d['item_name']}: {d['count']} meals (₹{d['revenue']:.2f})" for d in context["top_dishes"]]
-        return "Top Dishes:\n" + ("\n".join(lines) if lines else "No dish data yet.")
+        lines = [f"• {d['item_name']}: {d['count']} meals ({fmt_inr(d['revenue'])})" for d in context["top_dishes"]]
+        return "Most Popular Dishes:\n" + ("\n".join(lines) if lines else "No dish data yet.")
+
+    if any(k in lower for k in ("insight", "summary", "overview", "report", "analyze", "highest")):
+        top_cust = max(context["customers_with_dues"], key=lambda c: c["billed"], default=None)
+        top_dish = context["top_dishes"][0] if context["top_dishes"] else None
+        latest_m = context["monthly"][0] if context["monthly"] else None
+        parts = [
+            f"Kitchen Revenue: ₹{context['grand_total_billed']:.2f} billed · ₹{context['total_collected']:.2f} collected · Due ₹{context['total_due']:.2f} · Advance ₹{context['total_advance']:.2f} · {context['pending_orders']} pending orders."
+        ]
+        if latest_m:
+            parts.append(f"Latest month ({latest_m['label']}): {fmt_inr(latest_m['total'])} across {latest_m['active_days']} active days.")
+        if top_cust:
+            parts.append(f"Top member: {top_cust['name']} ({fmt_inr(top_cust['billed'])} billed, {fmt_inr(top_cust['due'])} due).")
+        if top_dish:
+            parts.append(f"Most popular dish: {top_dish['item_name']} ({top_dish['count']} orders, {fmt_inr(top_dish['revenue'])}).")
+        return "\n".join(parts)
 
     return (
-        f"Kitchen Copilot ready! Total billed: ₹{context['grand_total_billed']:.2f}, Pending orders: {context['pending_orders']}.\n"
-        "Try asking for 'Kitchen insights', 'Customer dues', or log a meal directly like: 'log Jeet night 55 ডিম ভাত'."
+        f"Kitchen Copilot ready! Billed: {fmt_inr(context['grand_total_billed'])}, Due: {fmt_inr(context['total_due'])}, Pending orders: {context['pending_orders']}.\n"
+        "Ask about today's revenue, monthly profit, customer dues, partner settlements, or log a meal: 'log Jeet night 55 ডিম ভাত'."
     )
 
 
@@ -709,16 +818,11 @@ def handle_public_assistant_message(
     api_key: str | None = None,
     history: list[dict] | None = None,
 ) -> dict:
-    """Process an assistant message for visitors who are not logged in yet."""
     context = build_public_context(menu_items)
     gemini_reply = _call_gemini(message, context, api_key=api_key, history=history)
     if gemini_reply:
         return {"reply": gemini_reply, "mode": "gemini", "order_created": False}
-    return {
-        "reply": _local_public_reply(message, context),
-        "mode": "local",
-        "order_created": False,
-    }
+    return {"reply": _local_public_reply(message, context), "mode": "local", "order_created": False}
 
 
 def handle_assistant_message(
@@ -728,15 +832,18 @@ def handle_assistant_message(
     menu_items: list[str],
     history: list[dict] | None = None,
 ) -> dict:
-    """Process a customer assistant chat message, supporting quick ordering and Gemini fallback."""
     context = build_customer_context(db, customer_row, menu_items)
     parsed_order = _try_parse_chat_order(message, menu_items)
 
     if parsed_order is not None:
+        menu_lookup = {m["name"]: m["price"] for m in context["menu_items"]}
+        unit_price = menu_lookup.get(parsed_order["item_name"], 50.0)
+        total_amt = to_float(D(unit_price) * parsed_order["quantity"])
         cur = db.execute(
             """
-            INSERT INTO meal_orders (customer_username, customer_name, order_date, slot, item_name, quantity, notes, status)
-            VALUES (?, ?, ?, ?, ?, ?, 'Ordered via AI Assistant', 'pending')
+            INSERT INTO meal_orders
+            (customer_username, customer_name, order_date, slot, item_name, quantity, unit_price, total_amount, notes, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Ordered via AI Assistant', 'pending')
             """,
             (
                 customer_row["username"],
@@ -745,6 +852,8 @@ def handle_assistant_message(
                 parsed_order["slot"],
                 parsed_order["item_name"],
                 parsed_order["quantity"],
+                unit_price,
+                total_amt,
             ),
         )
         db.commit()
@@ -764,11 +873,7 @@ def handle_assistant_message(
     if gemini_reply:
         return {"reply": gemini_reply, "mode": "gemini", "order_created": False}
 
-    return {
-        "reply": _local_assistant_reply(message, context),
-        "mode": "local",
-        "order_created": False,
-    }
+    return {"reply": _local_assistant_reply(message, context), "mode": "local", "order_created": False}
 
 
 def handle_manager_assistant_message(
@@ -779,16 +884,17 @@ def handle_manager_assistant_message(
     history: list[dict] | None = None,
     on_meal_logged=None,
 ) -> dict:
-    """Process Manager AI Copilot queries and natural-language meal logging."""
     parsed_log = parse_manager_log_command(message, customers, menu_items)
     if parsed_log is not None:
         db.execute(
             """
-            INSERT INTO meal_entries (meal_date, customer_name, slot, amount, item_name)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO meal_entries (meal_date, customer_name, slot, amount, item_name, quantity, unit_price)
+            VALUES (?, ?, ?, ?, ?, 1, ?)
             ON CONFLICT(meal_date, customer_name, slot) DO UPDATE SET
                 amount = excluded.amount,
                 item_name = excluded.item_name,
+                unit_price = excluded.unit_price,
+                is_cancelled = 0,
                 updated_at = CURRENT_TIMESTAMP
             """,
             (
@@ -797,6 +903,7 @@ def handle_manager_assistant_message(
                 parsed_log["slot"],
                 parsed_log["amount"],
                 parsed_log["item_name"],
+                parsed_log["amount"],
             ),
         )
         db.commit()
@@ -807,7 +914,7 @@ def handle_manager_assistant_message(
         return {
             "reply": (
                 f"Logged {parsed_log['slot'].capitalize()} meal for {parsed_log['customer_name']} "
-                f"on {format_display_date(parsed_log['meal_date'])}: ₹{parsed_log['amount']:.2f} "
+                f"on {format_display_date(parsed_log['meal_date'])}: {fmt_inr(parsed_log['amount'])} "
                 f"{parsed_log['item_name']}.{sheet_note}"
             ).strip(),
             "mode": "action",
@@ -822,8 +929,4 @@ def handle_manager_assistant_message(
     if gemini_reply:
         return {"reply": gemini_reply, "mode": "gemini", "meal_logged": False}
 
-    return {
-        "reply": _local_manager_reply(message, context),
-        "mode": "local",
-        "meal_logged": False,
-    }
+    return {"reply": _local_manager_reply(message, context), "mode": "local", "meal_logged": False}

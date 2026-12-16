@@ -1,473 +1,242 @@
 {% extends "base.html" %}
-{% block title %}Sonamonir Rannaghor — Welcome &amp; Role Selection{% endblock %}
-
-{% block content %}
-<div class="flex flex-col gap-10">
-  <!-- Hero & Role Selection -->
-  <section aria-labelledby="welcome-heading" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-2xl p-6 md:p-8 shadow-sm">
-    <div class="max-w-2xl mx-auto text-center flex flex-col items-center gap-4">
-      <!-- Subtle Bengali Alpana Divider Motif -->
-      <svg class="w-24 h-6 text-light-secondary/80" viewBox="0 0 120 28" fill="none" aria-hidden="true">
-        <path d="M8 14H42M78 14H112" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"></path>
-        <path d="M60 4C63 9 67 11 72 14C67 17 63 19 60 24C57 19 53 17 48 14C53 11 57 9 60 4Z" stroke="currentColor" stroke-width="1.4"></path>
-        <circle cx="60" cy="14" r="2.2" fill="currentColor"></circle>
-        <circle cx="38" cy="14" r="1.5" fill="currentColor"></circle>
-        <circle cx="82" cy="14" r="1.5" fill="currentColor"></circle>
-      </svg>
-
-      <div class="flex flex-col gap-1">
-        <h1 id="welcome-heading" class="font-display text-3xl md:text-[44px] md:leading-[50px] font-bold tracking-tight text-light-primary">
-          Sonamonir Rannaghor
+{% block title %}Sonamonir Rannaghor · সোনামণির রান্নাঘর — Sign In{% endblock %}
+{% block body %}
+<div class="sr-auth-shell">
+  <div class="sr-auth-grid">
+    <!-- Left Brand & Daily Menu Showcase -->
+    <section class="sr-auth-hero">
+      <div>
+        <div class="sr-pill" style="background:rgba(253,249,242,0.14); color:#FDF9F2; margin-bottom:14px;">
+          সোনামণির রান্নাঘর · Home-Style Bengali Kitchen
+        </div>
+        <h1 class="sr-heading-serif" style="font-size:clamp(1.7rem, 3vw, 2.35rem); color:#FDF9F2; line-height:1.18;">
+          Sonamonir Rannaghor<br>Meal Khata &amp; Billing Portal
         </h1>
-        <p class="font-bengali text-xl font-semibold text-light-secondary" lang="bn">
-          সোনামণি রান্নাঘর
+        <p style="color:rgba(253,249,242,0.84); margin:12px 0 20px; max-width:46ch;">
+          Track daily Morning, Noon &amp; Night meals, pay securely via dynamic UPI QR, download PDF bills, and chat with our Bengali + English AI assistant.
         </p>
+
+        {% if menu_preview %}
+        <div style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.14); border-radius:12px; padding:14px;">
+          <div style="font-size:0.78rem; text-transform:uppercase; letter-spacing:0.08em; color:#F2B880; font-weight:700; margin-bottom:8px;">
+            Today's Home Kitchen Menu
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
+            {% for item in menu_preview[:6] %}
+            <div style="background:rgba(1,45,29,0.55); border-radius:8px; padding:8px 10px; display:flex; justify-content:space-between; gap:8px; font-size:0.86rem;">
+              <span>{{ item.name }}</span>
+              <strong style="color:#F6C28B;">₹{{ "%.0f"|format(item.price) }}</strong>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
       </div>
 
-      <p class="font-body text-base text-light-on-surface-variant max-w-prose">
-        Welcome to our family-run Bengali tiffin and monthly meal khata portal. Sign in with your password or Gmail OTP to place daily meal orders or manage kitchen records.
-      </p>
-
-      <!-- Two Equally Prominent Login Buttons -->
-      <div class="w-full max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-        <button
-          type="button"
-          id="btn-customer-login"
-          class="portal-btn w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-light-primary text-light-on-primary font-label text-sm font-bold transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 {% if active_form == 'customer' %}is-active{% endif %}"
-          data-target="customer"
-          aria-expanded="{{ 'true' if active_form == 'customer' else 'false' }}"
-        >
-          <span class="material-symbols-outlined text-base" aria-hidden="true">person</span>
-          <span>Customer Login</span>
-        </button>
-
-        <button
-          type="button"
-          id="btn-manager-login"
-          class="portal-btn w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-light-primary text-light-on-primary font-label text-sm font-bold transition-colors hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 {% if active_form == 'manager' %}is-active{% endif %}"
-          data-target="manager"
-          aria-expanded="{{ 'true' if active_form == 'manager' else 'false' }}"
-        >
-          <span class="material-symbols-outlined text-base" aria-hidden="true">admin_panel_settings</span>
-          <span>Manager Login</span>
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; font-size:0.82rem; color:rgba(253,249,242,0.75);">
+        <span>2-Way Google Sheets Sync · IST Accurate · PWA Ready</span>
+        <button type="button" class="sr-btn sr-btn-accent sr-btn-sm" onclick="togglePublicAi()">
+          Ask Menu AI
         </button>
       </div>
+    </section>
 
-      <div id="auth-forms-container" class="w-full max-w-xl {% if not active_form %}is-hidden{% endif %}">
-        <div class="auth-method-tabs" role="tablist" aria-label="Sign-in method">
-          <button
-            type="button"
-            id="tab-password-login"
-            class="auth-tab {% if login_tab not in ('otp', 'register') %}is-active{% endif %}"
-            data-auth-tab="password"
-          >
-            Password Login
-          </button>
-          <button
-            type="button"
-            id="tab-otp-login"
-            class="auth-tab {% if login_tab == 'otp' %}is-active{% endif %}"
-            data-auth-tab="otp"
-          >
-            Gmail OTP Login
-          </button>
-          <button
-            type="button"
-            id="tab-register"
-            class="auth-tab {% if login_tab == 'register' %}is-active{% endif %} {% if active_form == 'manager' %}is-hidden{% endif %}"
-            data-auth-tab="register"
-          >
-            Register
-          </button>
-        </div>
+    <!-- Right Auth Cards -->
+    <section class="sr-card" style="display:flex; flex-direction:column; gap:14px;">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="sr-alerts">
+            {% for cat, msg in messages %}
+              <div class="sr-alert sr-alert-{{ 'error' if cat == 'error' else 'success' }}">{{ msg }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
 
-        <form
-          id="customer-login-form"
-          class="login-card {% if not (active_form == 'customer' and login_tab not in ('otp', 'register')) %}is-hidden{% endif %}"
-          method="post"
-          action="{{ url_for('customer_login') }}"
-        >
-          <div class="login-card-header">
-            <h2>Customer Login</h2>
-            <span class="role-badge role-customer">Customer</span>
-          </div>
-          <div class="form-group">
-            <label for="customer-username">Username</label>
-            <input
-              id="customer-username"
-              name="username"
-              type="text"
-              autocomplete="username"
-              placeholder="e.g. jeet, partha, pallav"
-              required
-            >
-          </div>
-          <div class="form-group">
-            <label for="customer-password">Password</label>
-            <input
-              id="customer-password"
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              placeholder="Enter password"
-              required
-            >
-          </div>
-          <button type="submit" class="btn btn-primary btn-block">Sign in as Customer</button>
-          <div class="demo-hint">
-            <span>Quick fill member:</span>
-            <div class="quick-login-chips">
-              {% for uname in ['jeet', 'partha', 'pallav', 'hemanta', 'sayan', 'customer'] %}
-                <button type="button" class="quick-user-chip" data-user="{{ uname }}">{{ uname }}</button>
-              {% endfor %}
-            </div>
-            <small>Password for each is <code>&lt;username&gt;123</code></small>
-          </div>
+      <div class="sr-tabs" role="tablist">
+        <button type="button" class="sr-tab-btn {{ 'active' if active_form != 'manager' and active_form != 'register' else '' }}" onclick="switchAuthTab('customer')">Customer Login</button>
+        <button type="button" class="sr-tab-btn {{ 'active' if active_form == 'manager' else '' }}" onclick="switchAuthTab('manager')">Manager Login</button>
+        <button type="button" class="sr-tab-btn {{ 'active' if active_form == 'register' else '' }}" onclick="switchAuthTab('register')">Create Account</button>
+        <button type="button" class="sr-tab-btn {{ 'active' if login_tab == 'otp' else '' }}" onclick="switchAuthTab('otp')">Gmail OTP</button>
+      </div>
+
+      <!-- Customer Password Login -->
+      <div id="panel-customer" class="auth-panel" style="{{ 'display:none;' if active_form in ('manager', 'register') or login_tab == 'otp' else '' }}">
+        <h2 class="sr-card-title" style="margin-bottom:4px;">Customer Login</h2>
+        <p class="sr-muted" style="margin-top:0;">Sign in to view your meals, monthly PDF bills, and place orders.</p>
+        <form method="post" action="{{ url_for('auth.customer_login') }}" class="sr-stack">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <label class="sr-field">
+            <span>Username or Email</span>
+            <input type="text" name="username" placeholder="e.g. customer or jeet" required autocomplete="username">
+          </label>
+          <label class="sr-field">
+            <span>Password</span>
+            <input type="password" name="password" placeholder="Enter your password" required autocomplete="current-password">
+          </label>
+          <button type="submit" class="sr-btn sr-btn-primary sr-btn-full">Sign In as Customer</button>
         </form>
-
-        <form
-          id="manager-login-form"
-          class="login-card {% if not (active_form == 'manager' and login_tab != 'otp') %}is-hidden{% endif %}"
-          method="post"
-          action="{{ url_for('manager_login') }}"
-        >
-          <div class="login-card-header">
-            <h2>Manager Login</h2>
-            <span class="role-badge role-manager">Manager</span>
-          </div>
-          <div class="form-group">
-            <label for="manager-username">Username</label>
-            <input
-              id="manager-username"
-              name="username"
-              type="text"
-              autocomplete="username"
-              placeholder="Enter manager username"
-              required
-            >
-          </div>
-          <div class="form-group">
-            <label for="manager-password">Password</label>
-            <input
-              id="manager-password"
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              placeholder="Enter password"
-              required
-            >
-          </div>
-          <button type="submit" class="btn btn-secondary btn-block">Sign in as Manager</button>
-          <p class="demo-hint">
-            Demo Manager: <code>manager</code> / <code>manager123</code>
-          </p>
-        </form>
-
-        <!-- Gmail OTP Login Card (supports both Customer & Manager via expected_role) -->
-        <div id="otp-login-card" class="login-card {% if login_tab != 'otp' %}is-hidden{% endif %}">
-          <div class="login-card-header">
-            <h2>Gmail OTP Login</h2>
-            <span id="otp-role-badge" class="role-badge {{ 'role-manager' if active_form == 'manager' else 'role-customer' }}">
-              {{ 'Manager' if active_form == 'manager' else 'Customer' }}
-            </span>
-          </div>
-
-          <form method="post" action="{{ url_for('login_otp_request') }}" class="otp-step-form">
-            <input type="hidden" id="otp-req-role" name="expected_role" value="{{ active_form if active_form in ('customer', 'manager') else 'customer' }}">
-            <div class="form-group">
-              <label for="otp-email-input">Registered Gmail Address</label>
-              <div class="chat-form">
-                <input
-                  id="otp-email-input"
-                  name="email"
-                  type="email"
-                  value="{{ otp_email }}"
-                  placeholder="yourname@gmail.com"
-                  required
-                >
-                <button type="submit" class="btn btn-secondary btn-sm">Send OTP</button>
-              </div>
-            </div>
-          </form>
-
-          <form method="post" action="{{ url_for('login_otp_verify') }}" class="otp-step-form {% if not otp_sent %}otp-verify-subtle{% endif %}">
-            <input type="hidden" id="otp-verify-role" name="expected_role" value="{{ active_form if active_form in ('customer', 'manager') else 'customer' }}">
-            <input type="hidden" id="otp-verify-email" name="email" value="{{ otp_email }}">
-            <div class="form-group">
-              <label for="otp-code-input">6-Digit OTP Code</label>
-              <div class="chat-form">
-                <input
-                  id="otp-code-input"
-                  name="otp_code"
-                  type="text"
-                  inputmode="numeric"
-                  maxlength="6"
-                  pattern="\d{6}"
-                  placeholder="Enter 6-digit code"
-                  required
-                >
-                <button type="submit" class="btn btn-primary btn-sm">Verify &amp; Login</button>
-              </div>
-            </div>
-          </form>
-
-          <p class="demo-hint">
-            {% if gmail_otp_ready %}
-              Gmail OTP is active. Only Gmail IDs linked or registered as members can sign in.
-            {% else %}
-              Gmail SMTP is not configured yet — Manager can set Sender Gmail &amp; App Password in Manager Dashboard.
-            {% endif %}
-          </p>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; font-size:0.86rem;">
+          <a href="{{ url_for('auth.forgot_password') }}">Forgot Password?</a>
+          {% if google_oauth_enabled %}
+          <a href="{{ url_for('auth.google_oauth_login') }}" class="sr-btn sr-btn-outline sr-btn-sm">Sign in with Google</a>
+          {% endif %}
         </div>
+      </div>
 
-        <!-- Customer Self-Registration Form (Customer role only) -->
-        <form
-          id="customer-register-form"
-          class="login-card {% if not (active_form == 'customer' and login_tab == 'register') %}is-hidden{% endif %}"
-          method="post"
-          action="{{ url_for('customer_register') }}"
-        >
-          <div class="login-card-header">
-            <h2>New Customer Register</h2>
-            <span class="role-badge role-customer">Customer</span>
-          </div>
-          <div class="form-group">
-            <label for="reg-full-name">Full Name</label>
-            <input
-              id="reg-full-name"
-              name="full_name"
-              type="text"
-              value="{{ reg_values.get('full_name', '') if reg_values else '' }}"
-              placeholder="e.g. Rohan Sen"
-              required
-            >
-          </div>
-          <div class="form-group">
-            <label for="reg-username">Username</label>
-            <input
-              id="reg-username"
-              name="username"
-              type="text"
-              value="{{ reg_values.get('username', '') if reg_values else '' }}"
-              placeholder="3–24 chars (a-z, 0-9, _)"
-              pattern="[a-zA-Z0-9_]{3,24}"
-              required
-            >
-          </div>
-          <div class="form-group">
-            <label for="reg-email">Gmail Address (for OTP Login, optional)</label>
-            <input
-              id="reg-email"
-              name="email"
-              type="email"
-              value="{{ reg_values.get('email', '') if reg_values else '' }}"
-              placeholder="rohan@gmail.com"
-            >
-          </div>
-          <div class="form-group">
-            <label for="reg-password">Password</label>
-            <input
-              id="reg-password"
-              name="password"
-              type="password"
-              minlength="6"
-              autocomplete="new-password"
-              placeholder="At least 6 characters"
-              required
-            >
-          </div>
-          <button type="submit" class="btn btn-primary btn-block">Create Customer Account</button>
-          <p class="demo-hint">
-            Creates a Customer account only. Managers cannot self-register.
-          </p>
+      <!-- Manager Password Login -->
+      <div id="panel-manager" class="auth-panel" style="{{ '' if active_form == 'manager' and login_tab != 'otp' else 'display:none;' }}">
+        <h2 class="sr-card-title" style="margin-bottom:4px;">Manager Login</h2>
+        <p class="sr-muted" style="margin-top:0;">Authorized kitchen &amp; accounting console.</p>
+        <form method="post" action="{{ url_for('auth.manager_login') }}" class="sr-stack">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <label class="sr-field">
+            <span>Manager Username or Email</span>
+            <input type="text" name="username" placeholder="manager" required autocomplete="username">
+          </label>
+          <label class="sr-field">
+            <span>Password</span>
+            <input type="password" name="password" placeholder="Enter manager password" required autocomplete="current-password">
+          </label>
+          <button type="submit" class="sr-btn sr-btn-accent sr-btn-full">Sign In as Manager</button>
+        </form>
+        <div style="margin-top:12px; font-size:0.86rem;">
+          <a href="{{ url_for('auth.forgot_password') }}">Forgot Password?</a>
+        </div>
+      </div>
+
+      <!-- Customer Registration -->
+      <div id="panel-register" class="auth-panel" style="{{ '' if active_form == 'register' else 'display:none;' }}">
+        <h2 class="sr-card-title" style="margin-bottom:4px;">Register Customer Account</h2>
+        <p class="sr-muted" style="margin-top:0;">Create your personal account for meal tracking &amp; Gmail OTP login.</p>
+        <form method="post" action="{{ url_for('auth.customer_register') }}" class="sr-stack">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <label class="sr-field">
+            <span>Full Name</span>
+            <input type="text" name="full_name" value="{{ reg_values.full_name|default('') }}" placeholder="e.g. Ananya Sen" required>
+          </label>
+          <label class="sr-field">
+            <span>Username</span>
+            <input type="text" name="username" value="{{ reg_values.username|default('') }}" placeholder="ananya" required>
+          </label>
+          <label class="sr-field">
+            <span>Gmail Address</span>
+            <input type="email" name="email" value="{{ reg_values.email|default('') }}" placeholder="ananya@gmail.com" required>
+          </label>
+          <label class="sr-field">
+            <span>Password (min 6 chars)</span>
+            <input type="password" name="password" minlength="6" required autocomplete="new-password">
+          </label>
+          <button type="submit" class="sr-btn sr-btn-primary sr-btn-full">Create Customer Account</button>
         </form>
       </div>
 
-      <p class="font-body text-xs text-light-on-surface-variant">
-        Members-only kitchen access. Contact the kitchen manager for account credentials or Gmail linking.
-      </p>
-    </div>
-  </section>
+      <!-- Gmail OTP Verification -->
+      <div id="panel-otp" class="auth-panel" style="{{ '' if login_tab == 'otp' else 'display:none;' }}">
+        <h2 class="sr-card-title" style="margin-bottom:4px;">Sign In with Gmail OTP</h2>
+        <p class="sr-muted" style="margin-top:0;">
+          {% if gmail_otp_ready %}
+            Receive a 6-digit verification code in your Gmail inbox (expires in 10 mins).
+          {% else %}
+            Gmail SMTP is not configured yet — log in with password or ask the manager to enable Gmail SMTP.
+          {% endif %}
+        </p>
+        <form method="post" action="{{ url_for('auth.login_otp_request') }}" class="sr-stack" style="margin-bottom:14px;">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <label class="sr-field">
+            <span>Account Role</span>
+            <select name="expected_role">
+              <option value="customer" {{ 'selected' if active_form != 'manager' else '' }}>Customer</option>
+              <option value="manager" {{ 'selected' if active_form == 'manager' else '' }}>Manager</option>
+            </select>
+          </label>
+          <label class="sr-field">
+            <span>Linked Gmail</span>
+            <input type="email" name="email" value="{{ otp_email|default('') }}" placeholder="you@gmail.com" required>
+          </label>
+          <button type="submit" class="sr-btn sr-btn-outline sr-btn-full">Send 6-Digit OTP</button>
+        </form>
 
-  <!-- Secondary Preview: Popular Tiffin Dishes -->
-  <section aria-labelledby="tiffin-preview-heading" class="flex flex-col gap-4">
-    <div class="flex items-baseline justify-between gap-4 border-b border-light-outline-variant/60 pb-2 flex-wrap">
-      <h2 id="tiffin-preview-heading" class="font-headline text-2xl font-semibold text-light-on-surface">
-        Popular Tiffin Dishes
-      </h2>
-      <span class="font-body text-xs text-light-on-surface-variant">
-        Sample home-cooked menu items
-      </span>
-    </div>
-
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-      <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl overflow-hidden flex flex-col">
-        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBzhWG-mUJy7DPKHNN3dcOUvuVD-fAs6N_htyr4M5CAwD_0YXOXZ5oKCGvlFM8HTMBtbwe5zK5_78yGwmCXdT_Akj-zS6Y5bV2ysKI29NrGm9RTen0Av1tKKs4mMTi2PSHBDWxVZJYWNzBilnUR-hMn_WB8lTxit9HbmlLb2xKWbmmQjzewi6Bl27VQC_bA85l73OTqt153uX8waMexZk_gWqqk7RFF3Ya6i6oOhAMkG8BW5rS5lXpy" alt="Luchi and Alur Dom served in a small bowl" class="w-full h-40 object-cover">
-        <div class="p-4 flex flex-col gap-1 flex-1">
-          <header class="flex items-baseline justify-between gap-2">
-            <h3 class="font-title text-base font-bold text-light-on-surface">Luchi &amp; Alur Dom</h3>
-            <span class="font-label text-sm font-bold text-light-primary tabular-nums">₹65</span>
-          </header>
-          <p class="font-body text-xs text-light-on-surface-variant">Morning tiffin — 4 soft luchi with slow-cooked baby potato curry.</p>
-        </div>
-      </article>
-
-      <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl overflow-hidden flex flex-col">
-        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDLU7biX5BOwvQXYm-FOC0csCDvir3_7FQkJYBGKCb8Ou-WZduSTlxeWofLjsZVqPGOYuGbuBf9XcXUEIKBFJ2woSnDIW_QQnQiZEhhFWc-3Ddqh-9rrCxlWaReMYKrxq5kYmF8UsnahO48UXB8lgQeQLsaGWWJTaV1PXrk73mb9xTft7Bx01_iOrwLXw1uQAeKsPh8yNkn-XLdWO9bBeN-FNEfWFVDuH9kJlUbMLvOpdWDWwR74QzJxQ" alt="Rohu Macher Jhol with steamed rice and lime" class="w-full h-40 object-cover">
-        <div class="p-4 flex flex-col gap-1 flex-1">
-          <header class="flex items-baseline justify-between gap-2">
-            <h3 class="font-title text-base font-bold text-light-on-surface">Rohu Macher Jhol &amp; Rice</h3>
-            <span class="font-label text-sm font-bold text-light-primary tabular-nums">₹115</span>
-          </header>
-          <p class="font-body text-xs text-light-on-surface-variant">Noon meal — Homestyle rohu curry, steamed rice, and moong dal.</p>
-        </div>
-      </article>
-
-      <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl overflow-hidden flex flex-col">
-        <img src="https://lh3.googleusercontent.com/aida/ALJJyrB0SBbPWe-WPEYGt3fLax800cHKfKYkOV985nOVxcEz3rrsM2e5HqYwyu5XmLLiGDk6yAnF5m0MRnq9QwnCQqhUNZnez0I1EynpLAoBZCwshlpN38qQ9gUlkPCMCDts7fJPetHKPatU7WXj5gxN8A4Zn_RVY168qsR5aLeCbEQN8TCIyfIPVtf_-4D2PQ13buK0pEEW2D6c0hC7cgu5_FFhh_bNEOtJ9PKhQQl9LXRcPqtxGZgU3obIAZtZxfWN" alt="Bhoger Khichuri with crispy begun bhaja" class="w-full h-40 object-cover">
-        <div class="p-4 flex flex-col gap-1 flex-1">
-          <header class="flex items-baseline justify-between gap-2">
-            <h3 class="font-title text-base font-bold text-light-on-surface">Khichuri &amp; Begun Bhaja</h3>
-            <span class="font-label text-sm font-bold text-light-primary tabular-nums">₹95</span>
-          </header>
-          <p class="font-body text-xs text-light-on-surface-variant">Night or rainy-day special — Ghee-tempered khichuri with crisp brinjal.</p>
-        </div>
-      </article>
-    </div>
-
-    {% if menu_preview %}
-    <div class="bg-light-surface-container-low border border-light-outline-variant rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-      <span class="font-title text-sm font-bold text-light-primary">Daily Khata Menu Options:</span>
-      <div class="flex flex-wrap gap-2">
-        {% for item in menu_preview %}
-          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-xs font-bold text-light-on-surface">
-            <span>{{ item['name'] }}</span>
-            <span class="text-light-secondary">{{ item['price_hint'] }}</span>
-          </span>
-        {% endfor %}
+        <form method="post" action="{{ url_for('auth.login_otp_verify') }}" class="sr-stack">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="expected_role" value="{{ active_form if active_form in ('customer','manager') else 'customer' }}">
+          <input type="hidden" name="email" value="{{ otp_email|default('') }}">
+          <label class="sr-field">
+            <span>Enter 6-Digit OTP</span>
+            <input type="text" name="otp_code" maxlength="6" placeholder="123456" required>
+          </label>
+          <button type="submit" class="sr-btn sr-btn-primary sr-btn-full">Verify OTP &amp; Sign In</button>
+        </form>
       </div>
-    </div>
-    {% endif %}
-  </section>
+    </section>
+  </div>
 </div>
 
+<!-- Public Menu AI Drawer -->
+<div id="floating-assistant">
+  <button type="button" class="sr-fab" onclick="togglePublicAi()">
+    Menu AI · {{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}
+  </button>
+  <div id="public-ai-drawer" class="sr-ai-drawer" aria-label="Menu AI Assistant">
+    <div style="background:#012D1D; color:#FDF9F2; padding:12px 14px; display:flex; justify-content:space-between; align-items:center;">
+      <strong>Sonamonir Menu Assistant · <span class="sr-pill">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</span></strong>
+      <button type="button" onclick="togglePublicAi()" style="background:none;border:none;color:#fff;font-size:1.1rem;cursor:pointer;">×</button>
+    </div>
+  <div id="public-chat-log" class="sr-chat-log" style="margin:10px;">
+    <div class="sr-chat-msg sr-chat-bot">Namaskar! Ask me about today's dishes, home kitchen pricing, or how to order.</div>
+  </div>
+  <form onsubmit="sendPublicAi(event)" style="display:flex; gap:6px; padding:10px; border-top:1px solid var(--border);">
+    <input id="public-ai-input" type="text" placeholder="Ask about Egg Curry, Khichuri..." required>
+    <button type="submit" class="sr-btn sr-btn-accent sr-btn-sm">Send</button>
+  </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
 <script>
-  (function () {
-    const container = document.getElementById("auth-forms-container");
-    const customerBtn = document.getElementById("btn-customer-login");
-    const managerBtn = document.getElementById("btn-manager-login");
-    const customerForm = document.getElementById("customer-login-form");
-    const managerForm = document.getElementById("manager-login-form");
-    const otpCard = document.getElementById("otp-login-card");
-    const registerForm = document.getElementById("customer-register-form");
-    const tabPassword = document.getElementById("tab-password-login");
-    const tabOtp = document.getElementById("tab-otp-login");
-    const tabRegister = document.getElementById("tab-register");
-    const otpBadge = document.getElementById("otp-role-badge");
-    const otpReqRole = document.getElementById("otp-req-role");
-    const otpVerifyRole = document.getElementById("otp-verify-role");
-    const otpEmailInput = document.getElementById("otp-email-input");
-    const otpVerifyEmail = document.getElementById("otp-verify-email");
-    const quickChips = document.querySelectorAll(".quick-user-chip");
+function switchAuthTab(name) {
+  document.querySelectorAll('.auth-panel').forEach((p) => p.style.display = 'none');
+  const target = document.getElementById('panel-' + name);
+  if (target) target.style.display = 'block';
+  const map = { customer: 0, manager: 1, register: 2, otp: 3 };
+  document.querySelectorAll('.sr-tabs .sr-tab-btn').forEach((b, idx) => {
+    b.classList.toggle('active', idx === map[name]);
+  });
+}
 
-    let currentRole = "{{ active_form if active_form in ('customer', 'manager') else 'customer' }}";
-    let currentTab = "{{ login_tab if login_tab in ('otp', 'register') else 'password' }}";
+function togglePublicAi() {
+  const drawer = document.getElementById('public-ai-drawer');
+  if (drawer) drawer.classList.toggle('open');
+}
 
-    function syncVisibility() {
-      const showCustomer = currentRole === "customer";
-      if (!showCustomer && currentTab === "register") {
-        currentTab = "password";
-      }
-      if (container) container.classList.remove("is-hidden");
+async function sendPublicAi(ev) {
+  ev.preventDefault();
+  const input = document.getElementById('public-ai-input');
+  const log = document.getElementById('public-chat-log');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  const u = document.createElement('div');
+  u.className = 'sr-chat-msg sr-chat-user';
+  u.textContent = msg;
+  log.appendChild(u);
 
-      customerBtn.classList.toggle("is-active", showCustomer);
-      managerBtn.classList.toggle("is-active", !showCustomer);
-      customerBtn.setAttribute("aria-expanded", String(showCustomer));
-      managerBtn.setAttribute("aria-expanded", String(!showCustomer));
-
-      tabPassword.classList.toggle("is-active", currentTab === "password");
-      tabOtp.classList.toggle("is-active", currentTab === "otp");
-      if (tabRegister) {
-        tabRegister.classList.toggle("is-hidden", !showCustomer);
-        tabRegister.classList.toggle("is-active", showCustomer && currentTab === "register");
-      }
-
-      customerForm.classList.toggle("is-hidden", !(currentTab === "password" && showCustomer));
-      managerForm.classList.toggle("is-hidden", !(currentTab === "password" && !showCustomer));
-      otpCard.classList.toggle("is-hidden", currentTab !== "otp");
-      if (registerForm) {
-        registerForm.classList.toggle("is-hidden", !(showCustomer && currentTab === "register"));
-      }
-
-      if (otpReqRole) otpReqRole.value = currentRole;
-      if (otpVerifyRole) otpVerifyRole.value = currentRole;
-      if (otpBadge) {
-        otpBadge.textContent = showCustomer ? "Customer" : "Manager";
-        otpBadge.className = "role-badge " + (showCustomer ? "role-customer" : "role-manager");
-      }
-    }
-
-    customerBtn.addEventListener("click", function () {
-      currentRole = "customer";
-      syncVisibility();
-      if (currentTab === "password") {
-        const el = document.getElementById("customer-username");
-        if (el) el.focus();
-      } else if (otpEmailInput) {
-        otpEmailInput.focus();
-      }
+  try {
+    const resp = await fetch('/api/assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.SR.csrfToken },
+      body: JSON.stringify({ message: msg })
     });
-
-    managerBtn.addEventListener("click", function () {
-      currentRole = "manager";
-      syncVisibility();
-      if (currentTab === "password") {
-        const el = document.getElementById("manager-username");
-        if (el) el.focus();
-      } else if (otpEmailInput) {
-        otpEmailInput.focus();
-      }
-    });
-
-    tabPassword.addEventListener("click", function () {
-      currentTab = "password";
-      syncVisibility();
-    });
-
-    tabOtp.addEventListener("click", function () {
-      currentTab = "otp";
-      syncVisibility();
-      if (otpEmailInput) otpEmailInput.focus();
-    });
-
-    if (tabRegister) {
-      tabRegister.addEventListener("click", function () {
-        currentRole = "customer";
-        currentTab = "register";
-        syncVisibility();
-        const el = document.getElementById("reg-full-name");
-        if (el) el.focus();
-      });
-    }
-
-    if (otpEmailInput && otpVerifyEmail) {
-      otpEmailInput.addEventListener("input", function () {
-        otpVerifyEmail.value = otpEmailInput.value.trim();
-      });
-    }
-
-    quickChips.forEach(function (chip) {
-      chip.addEventListener("click", function () {
-        currentRole = "customer";
-        currentTab = "password";
-        syncVisibility();
-        const uname = chip.getAttribute("data-user") || "";
-        const uInput = document.getElementById("customer-username");
-        const pInput = document.getElementById("customer-password");
-        if (uInput) uInput.value = uname;
-        if (pInput) pInput.value = uname + "123";
-      });
-    });
-  })();
+    const data = await resp.json();
+    const b = document.createElement('div');
+    b.className = 'sr-chat-msg sr-chat-bot';
+    b.textContent = data.reply || data.error || 'Unable to reply.';
+    log.appendChild(b);
+    log.scrollTop = log.scrollHeight;
+  } catch (err) {
+    showToast('Could not reach assistant');
+  }
+}
 </script>
 {% endblock %}

@@ -1,226 +1,111 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="{{ ui_lang|default('en') }}" data-theme="{{ ui_theme|default('light') }}">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}Sonamonir Rannaghor{% endblock %}</title>
-  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-  <script id="tailwind-config">
-    globalThis.tailwind = globalThis.tailwind || {};
-    globalThis.tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            'success': '#1B5E3A',
-            'on-success': '#FFFFFF',
-            'success-container': '#D4EFE0',
-            'on-success-container': '#0B3B22',
-            'warning': '#9A5B00',
-            'on-warning': '#FFFFFF',
-            'warning-container': '#FDECC8',
-            'on-warning-container': '#5C3500',
-            'due': '#A13F23',
-            'on-due': '#FFFFFF',
-            'due-container': '#FFEDE8',
-            'on-due-container': '#601500',
-            'light-primary': '#012D1D',
-            'light-on-primary': '#FFFFFF',
-            'light-primary-container': '#1B4332',
-            'light-on-primary-container': '#CFFBE2',
-            'light-secondary': '#A13F23',
-            'light-on-secondary': '#FFFFFF',
-            'light-secondary-container': '#FFDBD1',
-            'light-on-secondary-container': '#601500',
-            'light-surface': '#FDF9F2',
-            'light-surface-container-lowest': '#FFFFFF',
-            'light-surface-container-low': '#F7F3EC',
-            'light-surface-container': '#F1EDE6',
-            'light-surface-container-high': '#EBE8E1',
-            'light-on-surface': '#1C1C18',
-            'light-on-surface-variant': '#414844',
-            'light-outline': '#717973',
-            'light-outline-variant': '#C1C8C2',
-          },
-          fontFamily: {
-            'display': ['"Cormorant"', 'Georgia', 'serif'],
-            'headline': ['"Cormorant"', 'Georgia', 'serif'],
-            'title': ['"PT Sans"', 'sans-serif'],
-            'body': ['"PT Sans"', 'sans-serif'],
-            'label': ['"PT Sans"', 'sans-serif'],
-            'bengali': ['"Noto Sans Bengali"', 'sans-serif'],
-          },
-        },
-      },
-    };
-  </script>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant:wght@600;700&amp;family=PT+Sans:wght@400;700&amp;family=Noto+Sans:wght@400;600;700&amp;family=Noto+Sans+Bengali:wght@500;600&amp;display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <meta name="theme-color" content="#012D1D">
+  <title>{% block title %}Sonamonir Rannaghor · সোনামণির রান্নাঘর{% endblock %}</title>
+  <link rel="manifest" href="{{ url_for('auth.pwa_manifest') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/icon.svg') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block head_extra %}{% endblock %}
 </head>
-<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen flex flex-col justify-between">
-  <header class="site-header border-b border-light-outline-variant/70 bg-light-surface-container-low/90 backdrop-blur-sm sticky top-0 z-40">
-    <div class="container header-inner">
-      <a class="brand" href="{{ url_for('index') }}">
-        <svg class="w-9 h-9 text-light-secondary shrink-0" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-          <circle cx="20" cy="20" r="18" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3"></circle>
-          <path d="M20 6C22.5 12 28 17.5 34 20C28 22.5 22.5 28 20 34C17.5 28 12 22.5 6 20C12 17.5 17.5 12 20 6Z" stroke="currentColor" stroke-width="1.4"></path>
-          <circle cx="20" cy="20" r="3.5" fill="currentColor"></circle>
-        </svg>
-        <div>
-          <span class="brand-title font-headline text-light-primary">Sonamonir Rannaghor</span>
-          <span class="brand-sub font-bengali text-light-secondary" lang="bn">সোনামণি রান্নাঘর</span>
-        </div>
-      </a>
-      {% if user %}
-      <div class="header-user">
-        <span class="role-badge role-{{ user['role'] }}">{{ user['role']|capitalize }}</span>
-        <span class="user-name">{{ user['full_name'] }}</span>
-        <form method="post" action="{{ url_for('logout') }}" class="logout-form">
-          <button type="submit" class="btn btn-outline btn-sm">Logout</button>
-        </form>
-      </div>
-      {% else %}
-      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-light-surface-container border border-light-outline-variant text-xs font-bold text-light-on-surface-variant">
-        <span class="material-symbols-outlined text-sm text-light-primary" aria-hidden="true">lock</span>
-        Private Home-Kitchen Portal
-      </span>
-      {% endif %}
-    </div>
-  </header>
+<body>
+  <div id="sr-toast-container" class="sr-toast-container" aria-live="polite"></div>
 
-  <main class="container main-content flex-1">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}
-        <div class="flash-list" role="status">
-          {% for category, message in messages %}
-            <div class="flash flash-{{ category }}">{{ message }}</div>
-          {% endfor %}
-        </div>
-      {% endif %}
-    {% endwith %}
+  {% block body %}{% endblock %}
 
-    {% block content %}{% endblock %}
-  </main>
-
-  <footer class="site-footer border-t border-light-outline-variant/70 bg-light-surface-container-low/70">
-    <div class="container footer-inner text-light-on-surface-variant">
-      <span>Sonamonir Rannaghor — Daily Tiffin &amp; Monthly Khata</span>
-      <span class="font-bengali text-light-secondary" lang="bn">ঘরের স্বাদে প্রতিদিনের রান্না</span>
-    </div>
-  </footer>
-
-  {% if not user or user['role'] == 'customer' %}
-  <div id="floating-assistant" class="floating-assistant">
-    <div id="floating-chat-panel" class="floating-chat-panel is-hidden" role="dialog" aria-label="AI Personal Assistant">
-      <div class="floating-chat-head">
-        <div class="chat-title-wrap">
-          <span class="status-dot {{ 'dot-green' if gemini_enabled else 'dot-amber' }}" aria-hidden="true"></span>
-          <strong>AI Personal Assistant</strong>
-          <span class="ai-mode-pill">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</span>
-        </div>
-        <button type="button" id="floating-chat-close" class="btn btn-outline btn-xs" aria-label="Close AI Assistant">✕</button>
-      </div>
-      <div class="quick-prompts floating-prompts">
-        {% if user and user['role'] == 'customer' %}
-          <button type="button" class="prompt-chip float-prompt" data-prompt="What is my monthly bill?">Monthly bill?</button>
-          <button type="button" class="prompt-chip float-prompt" data-prompt="Show available menu and prices">Menu</button>
-          <button type="button" class="prompt-chip float-prompt" data-prompt="order ডিম ভাত night">Order ডিম ভাত</button>
-        {% else %}
-          <button type="button" class="prompt-chip float-prompt" data-prompt="Show available menu and prices">Menu &amp; prices</button>
-          <button type="button" class="prompt-chip float-prompt" data-prompt="How do I order food?">How to order?</button>
-        {% endif %}
-      </div>
-      <div id="floating-chat-log" class="chat-log floating-chat-log" aria-live="polite">
-        <div class="chat-msg chat-bot">
-          {% if user and user['role'] == 'customer' %}
-            Hi {{ user['full_name'] }}! Ask me about your monthly bill, menu items, or type 'order ডিম ভাত night'.
-          {% else %}
-            Welcome to Sonamonir Rannaghor! Ask me about today's tiffin menu &amp; prices, or sign in via Customer Login.
-          {% endif %}
-        </div>
-      </div>
-      <form id="floating-chat-form" class="chat-form">
-        <input id="floating-chat-input" type="text" placeholder="Ask AI Assistant..." autocomplete="off" required>
-        <button type="submit" class="btn btn-primary btn-sm">Send</button>
-      </form>
-    </div>
-
-    <button type="button" id="floating-chat-toggle" class="floating-chat-fab" aria-expanded="false">
-      <span class="fab-dot" aria-hidden="true"></span>
-      AI Assistant
-    </button>
-  </div>
-
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
   <script>
-    (function () {
-      const toggleBtn = document.getElementById("floating-chat-toggle");
-      const closeBtn = document.getElementById("floating-chat-close");
-      const panel = document.getElementById("floating-chat-panel");
-      const form = document.getElementById("floating-chat-form");
-      const input = document.getElementById("floating-chat-input");
-      const log = document.getElementById("floating-chat-log");
-      const prompts = document.querySelectorAll(".float-prompt");
-      const history = [];
+    window.SR = {
+      csrfToken: "{{ csrf_token() }}",
+      lang: "{{ ui_lang|default('en') }}",
+      theme: "{{ ui_theme|default('light') }}"
+    };
 
-      function setOpen(open) {
-        panel.classList.toggle("is-hidden", !open);
-        toggleBtn.setAttribute("aria-expanded", String(open));
-        if (open && input) input.focus();
+    function showToast(msg, ms = 3500) {
+      const box = document.getElementById('sr-toast-container');
+      if (!box) return;
+      const el = document.createElement('div');
+      el.className = 'sr-toast';
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => el.remove(), ms);
+    }
+
+    function toggleTheme() {
+      const html = document.documentElement;
+      const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+      window.SR.theme = next;
+      fetch('/preferences', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': window.SR.csrfToken
+        },
+        body: JSON.stringify({ theme: next })
+      }).catch(() => {});
+      showToast(next === 'dark' ? 'Dark mode enabled' : 'Light mode enabled', 1800);
+    }
+
+    const BN_DICT = {
+      "My Meals": "আমার খাবার",
+      "Monthly Bill": "মাসিক বিল",
+      "Payments": "পেমেন্ট",
+      "Due/Credit": "বকেয়া / অগ্রিম",
+      "Today's Meal": "আজকের খাবার",
+      "Current Month Bill": "চলতি মাসের বিল",
+      "Total Paid": "মোট পরিশোধ",
+      "Outstanding Due": "মোট বকেয়া",
+      "Advance Balance": "অগ্রিম জমা",
+      "Today's Revenue": "আজকের আয়",
+      "Daily Meal Khata": "দৈনিক খাবার খাতা",
+      "Manage Menu": "মেনু পরিচালনা",
+      "Customers": "গ্রাহক তালিকা",
+      "Monthly Bills/Payments": "মাসিক বিল ও পেমেন্ট",
+      "Expenses & Partners": "খরচ ও পার্টনারশিপ"
+    };
+
+    function toggleLanguage() {
+      const next = window.SR.lang === 'bn' ? 'en' : 'bn';
+      window.SR.lang = next;
+      document.documentElement.lang = next;
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        if (!el.dataset.enText) el.dataset.enText = el.textContent.trim();
+        const key = el.dataset.enText;
+        el.textContent = next === 'bn' ? (BN_DICT[key] || el.dataset.bn || key) : key;
+      });
+      fetch('/preferences', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': window.SR.csrfToken
+        },
+        body: JSON.stringify({ language: next })
+      }).catch(() => {});
+      showToast(next === 'bn' ? 'বাংলা মোড চালু' : 'English mode active', 1800);
+    }
+
+    function toggleSidebar() {
+      const sb = document.getElementById('sr-sidebar');
+      if (sb) sb.classList.toggle('is-collapsed');
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide && window.lucide.createIcons) {
+        window.lucide.createIcons();
       }
-
-      function addBubble(text, who) {
-        const div = document.createElement("div");
-        div.className = "chat-msg " + (who === "user" ? "chat-user" : "chat-bot");
-        div.textContent = text;
-        log.appendChild(div);
-        log.scrollTop = log.scrollHeight;
+      if (window.SR.lang === 'bn') {
+        window.SR.lang = 'en';
+        toggleLanguage();
       }
-
-      async function ask(text) {
-        const msg = (text || "").trim();
-        if (!msg) return;
-        addBubble(msg, "user");
-        if (input) input.value = "";
-        try {
-          const res = await fetch("{{ url_for('unified_assistant_api') }}", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: msg, history: history.slice(-8) }),
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            addBubble(data.error || "Could not reach assistant.", "bot");
-            return;
-          }
-          addBubble(data.reply, "bot");
-          history.push({ role: "user", text: msg });
-          history.push({ role: "model", text: data.reply });
-          if (data.order_created) {
-            setTimeout(function () { window.location.reload(); }, 1100);
-          }
-        } catch (_e) {
-          addBubble("Network error while contacting assistant.", "bot");
-        }
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
       }
-
-      toggleBtn.addEventListener("click", function () {
-        setOpen(panel.classList.contains("is-hidden"));
-      });
-      closeBtn.addEventListener("click", function () {
-        setOpen(false);
-      });
-      form.addEventListener("submit", function (e) {
-        e.preventDefault();
-        ask(input.value);
-      });
-      prompts.forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          ask(btn.getAttribute("data-prompt"));
-        });
-      });
-    })();
+    });
   </script>
-  {% endif %}
+  {% block scripts %}{% endblock %}
 </body>
 </html>

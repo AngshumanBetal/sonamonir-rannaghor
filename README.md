@@ -1,38 +1,59 @@
-# Sonamonir Rannaghor — AI-Powered Tiffin & Daily Khata Portal
+# Sonamonir Rannaghor — সোনামণির রান্নাঘর
 
-A full-stack web application built with **Flask**, **SQLite**, **2-way Google Sheets sync**, and **Gemini 2.5 Flash AI** (with deterministic smart intent fallback) for managing daily home-cooked tiffin meals, customer orders, billing, and kitchen analytics.
+A production-ready Bengali home-cooked tiffin & meal management SaaS platform built with **Python Flask**, **SQLite / PostgreSQL**, **2-Way Google Sheets Sync**, **Google Gemini AI**, **Gmail OTP & Google OAuth 2.0**, and **Progressive Web App (PWA)** support.
 
-## Key Engineering Highlights
+## Core Capabilities
 
-- **Grounded AI in Both Customer & Manager Workflows ([assistant.py](assistant.py)):**
-  - **Customer AI Personal Assistant (`/api/assistant`, `/api/customer/assistant`):** Answers monthly billing & due questions, compares spending across months, recommends meals under a given ₹ budget based on meal history, and places quick meal orders via natural language (`order ডিম ভাত night`) while preventing accidental orders on questions.
-  - **Manager AI Kitchen Copilot (`/api/manager/assistant`):** Summarizes live kitchen revenue, customer dues, and top dishes strictly from SQLite context, and supports natural-language meal logging (`log Jeet night 55 ডিম ভাত`) that writes directly to SQLite and Google Sheets.
-  - **Resilient LLM Integration:** Uses Gemini 2.5 Flash (`system_instruction`, `thinkingBudget: 0`, multi-turn history) with `gemini-2.0-flash` fallback, masked key storage, a live latency test action (`Test Connection`), and zero-downtime local fallback when no API key is configured.
-- **2-Way Google Sheets Integration ([sheets_sync.py](sheets_sync.py)):**
-  - **Auto-Sync (45s TTL) + Manual Sync:** Dashboards automatically pull fresh sheet changes when stale and support instant manual sync (`POST /manager/sync`).
-  - **3-Tier Sync Driver:** Uses **Google Service Account** (`GOOGLE_SERVICE_ACCOUNT_JSON`, Google Sheets REST API v4) for full 24/7 cloud 2-way sync on Render/Railway, **`gsheets` CLI** for local OAuth 2-way sync, or **Public CSV fallback** when read-only.
-  - **Formula-Safe Writes:** Pushes meal edits, confirmed customer orders, AI-logged meals, and new menu dishes back to exact cell coordinates in `Daily Meal Khata` and `Item Lists` without overwriting spreadsheet formulas (`Daily Total ₹`, `Monthly Khata`).
-- **Role-Based Access Control & Gmail OTP Login ([app.py](app.py), [otp_auth.py](otp_auth.py)):**
-  - Separate `Customer Login` and `Manager Login` portals supporting both hashed passwords (`werkzeug.security`) and **6-digit Gmail OTP login** via Gmail SMTP (`smtp.gmail.com:465` + Google App Password).
-  - Assigned-members-only Gmail linking managed from the Manager Dashboard, with hashed OTP storage, 5-minute expiry, attempt throttling, and strict server-side SQLite role verification on every request.
+- **Dual Database Backend**: Automatic SQLite WAL mode for local development and PostgreSQL (`DATABASE_URL` via `psycopg[binary]`) for production on Render, with safe online SQLite backups (`backups/`) and versioned idempotent migrations.
+- **Individual Customer Balance Isolation**: Strictly computes `Opening Due + Total Meal Charges - Opening Advance - Total Verified Payments` per customer (`Due = max(Balance, 0)`, `Advance = max(-Balance, 0)`), never netting one customer's advance against another customer's due. Consistently formatted in `₹` (INR).
+- **Authentication & Privacy**: Password login (`werkzeug.security`), Gmail 6-digit OTP login, Sign in with Google (OAuth 2.0), Forgot/Reset password tokens, sliding-window rate limiting, CSRF protection, role-based DB enforcement, and Logout from All Devices (`session_version` invalidation).
+- **Customer Portal**: 7 KPI summary cards, today's menu ordering with cutoff support, order status tracking (`pending` -> `accepted` -> `preparing` -> `ready` -> `delivered`), monthly calendar view, date range & search filters, Bengali-capable PDF invoice downloads, dynamic UPI QR payment + reference/screenshot verification workflow, digital payment receipts, dish ratings & reviews, EN/BN language switcher, light/dark mode, and Customer AI Assistant.
+- **Manager Console**: 11 real-time KPIs, 6 Chart.js interactive analytics panels, single/backdated/bulk meal khata entry, authorized meal cancellation with audit log, full Customer CRM & Ledger (`/manager/customers`), Expense & Partnership Accounting (`/manager/expenses` supporting `Angshuman` 15% + veg + 50% gas & `Business Partner` 85% + grocery + 50% gas, configurable with effective dates), Google Sheets persistent retry queue + reconciliation report, SQLite backup/restore, Excel/CSV exports, and Manager AI Business Copilot.
+- **PWA Mobile App**: Installable Android/desktop web app with `manifest.json`, custom icons, offline fallback (`/offline`), and strict security exclusion of authenticated financial routes from offline cache.
 
 ## Local Setup
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python -m flask --app app run --host 127.0.0.1 --port 5000
-```
+1. Create and activate the virtual environment:
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   ```
+2. Copy `.env.example` to `.env` and fill in your local secrets:
+   ```powershell
+   copy .env.example .env
+   ```
+3. Run the automated test suite:
+   ```powershell
+   .\.venv\Scripts\python.exe -m pytest -v
+   ```
+4. Start the local server:
+   ```powershell
+   .\.venv\Scripts\python.exe -m flask --app app run --host 127.0.0.1 --port 5000
+   ```
 
-Set `GEMINI_API_KEY` in `.env` (see [.env.example](.env.example)) or save it directly in **Manager Dashboard → AI Assistant (Gemini API)**.
+## Required Environment Variables
 
-## Testing
+| Variable | Purpose |
+|---|---|
+| `FLASK_SECRET_KEY` | Flask session & CSRF signing key |
+| `DATABASE_PATH` / `DATABASE_URL` | SQLite file path (local) or PostgreSQL DSN (`postgres://...` / `postgresql://...`) |
+| `SONAMONIR_SHEET_ID` | Target Google Spreadsheet ID for 2-way sync |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Google Cloud Service Account JSON for 2-way Sheets read/write |
+| `GEMINI_API_KEY` | Google Gemini API key (optional; falls back to grounded Smart Mode) |
+| `GMAIL_SENDER_EMAIL` / `GMAIL_APP_PASSWORD` | Gmail SMTP credentials for OTP & optional bill emails |
+| `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth 2.0 credentials for Sign in with Google |
+| `SUPPRESS_REAL_EMAILS` | Set `1` during local development/testing to log emails instead of sending |
 
-```bash
-pytest -v
-```
+## Database Migration & Backup
 
-## Cloud Deployment
+Migrations run automatically on startup via `sonamonir.db.run_migrations()` and automatically take a pre-upgrade SQLite snapshot in `backups/` before adding new tables/columns. Managers can also create and download SQLite backups anytime from **Manager Console -> Settings -> Create DB Backup**.
 
-Includes [Procfile](Procfile), [render.yaml](render.yaml), [runtime.txt](runtime.txt), `ProxyFix`, and `/healthz` for Render or Railway deployment.
+## Render Deployment
+
+1. Push your repository cleanly (ensure `.env`, `*.db`, `backups/`, and `static/uploads/` are excluded by `.gitignore`).
+2. Create a new Web Service on Render using `render.yaml`:
+   - Build Command: `pip install -r requirements.txt`
+   - Start Command: `gunicorn app:app --preload --bind 0.0.0.0:$PORT --workers 1 --threads 4`
+   - Health Check: `/healthz`
+3. Configure `DATABASE_URL` (Render PostgreSQL), `SONAMONIR_SHEET_ID`, `FLASK_SECRET_KEY`, and integration keys in Render Environment Variables.

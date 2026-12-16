@@ -283,6 +283,12 @@ def sync_sheet_data_to_db(
         )
 
     db.commit()
+    log_sheet_sync(
+        db,
+        "pull",
+        "success",
+        f"Pulled {len(entries)} entries across {active_days} active days from {sheet_title}",
+    )
     return {
         "customers": customers,
         "active_days": active_days,
@@ -291,6 +297,64 @@ def sync_sheet_data_to_db(
         "last_synced_at": synced_at,
         "sheet_title": sheet_title,
     }
+
+
+def _has_table(db, table_name: str) -> bool:
+    try:
+        if getattr(db, "is_postgres", False):
+            return True
+        row = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,),
+        ).fetchone()
+        return row is not None
+    except Exception:
+        return False
+
+
+def log_sheet_sync(
+    db,
+    direction: str,
+    status: str,
+    summary: str,
+    error_detail: str = "",
+) -> None:
+    if not _has_table(db, "sheets_sync_log"):
+        return
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    db.execute(
+        """
+        INSERT INTO sheets_sync_log (direction, status, summary, error_detail, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (direction, status, summary[:300], error_detail[:400], ts),
+    )
+    db.commit()
+
+
+def enqueue_sheet_retry(db, op_type: str, payload: dict, error_msg: str) -> None:
+    if not _has_table(db, "sheets_retry_queue"):
+        return
+    payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    existing = db.execute(
+        "SELECT id FROM sheets_retry_queue WHERE op_type = ? AND payload_json = ? AND status = 'pending'",
+        (op_type, payload_json),
+    ).fetchone()
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    if existing is not None:
+        db.execute(
+            "UPDATE sheets_retry_queue SET last_error = ?, updated_at = ? WHERE id = ?",
+            (error_msg[:300], ts, existing["id"]),
+        )
+    else:
+        db.execute(
+            """
+            INSERT INTO sheets_retry_queue (op_type, payload_json, attempts, last_error, status, created_at, updated_at)
+            VALUES (?, ?, 1, ?, 'pending', ?, ?)
+            """,
+            (op_type, payload_json, error_msg[:300], ts, ts),
+        )
+    db.commit()
 
 
 def seed_from_snapshot_if_empty(db, seed_path: Path) -> None:
@@ -564,6 +628,7 @@ def auto_sync_if_stale(
         fetch_and_sync_from_gsheets(db, spreadsheet_id)
         return True, None
     except Exception as exc:
+        log_sheet_sync(db, "pull", "error", "Auto-sync failed", str(exc))
         return False, str(exc)
 
 
@@ -588,13 +653,24 @@ def push_meal_entry_to_gsheet(
 ) -> tuple[bool, str]:
     """Write a single meal entry (or clear) directly to Daily Meal Khata."""
     driver, _ = get_sync_driver_info()
+    payload = {
+        "meal_date": meal_date,
+        "customer_name": customer_name,
+        "slot": slot,
+        "amount": amount,
+        "item_name": item_name,
+    }
     if driver == "public_csv":
-        return False, "No 2-way write credential (set GOOGLE_SERVICE_ACCOUNT_JSON or run locally with gsheets)."
+        err = "No 2-way write credential (set GOOGLE_SERVICE_ACCOUNT_JSON or run locally with gsheets)."
+        enqueue_sheet_retry(db, "meal_entry", payload, err)
+        return False, err
 
     try:
         header_rows = _read_sheet_range(spreadsheet_id, "Daily Meal Khata!A1:AN3")
         date_rows = _read_sheet_range(spreadsheet_id, "Daily Meal Khata!A4:A467")
     except Exception as exc:
+        enqueue_sheet_retry(db, "meal_entry", payload, str(exc))
+        log_sheet_sync(db, "push", "error", f"Meal push failed ({customer_name} {meal_date})", str(exc))
         return False, str(exc)
 
     _, col_map = extract_customer_columns(header_rows)
@@ -635,9 +711,17 @@ def push_meal_entry_to_gsheet(
     try:
         _execute_sheet_ops(spreadsheet_id, ops)
     except Exception as exc:
+        enqueue_sheet_retry(db, "meal_entry", payload, str(exc))
+        log_sheet_sync(db, "push", "error", f"Meal write failed ({customer_name} {meal_date})", str(exc))
         return False, str(exc)
 
     _mark_sync_timestamp(db)
+    log_sheet_sync(
+        db,
+        "push",
+        "success",
+        f"Updated {customer_name} ({slot}) on {format_display_date(meal_date)}: ₹{amount:.2f} {item_name}",
+    )
     return True, "Google Sheet updated"
 
 
@@ -649,6 +733,7 @@ def push_menu_item_to_gsheet(
     """Append a new dish to the Item Lists tab if not already present."""
     driver, _ = get_sync_driver_info()
     if driver == "public_csv":
+        enqueue_sheet_retry(db, "menu_item", {"item_name": item_name}, "Read-only fallback active.")
         return False, "Read-only fallback active."
 
     try:
@@ -660,6 +745,109 @@ def push_menu_item_to_gsheet(
                 [{"op": "append", "range": "'Item Lists'!A1", "data": [[item_name]]}],
             )
             _mark_sync_timestamp(db)
+            log_sheet_sync(db, "push", "success", f"Added menu item '{item_name}' to Item Lists")
         return True, "Item Lists updated"
     except Exception as exc:
+        enqueue_sheet_retry(db, "menu_item", {"item_name": item_name}, str(exc))
+        log_sheet_sync(db, "push", "error", f"Menu item push failed ({item_name})", str(exc))
         return False, str(exc)
+
+
+def process_retry_queue(db, spreadsheet_id: str) -> dict:
+    """Retry pending Google Sheets updates from sheets_retry_queue."""
+    if not _has_table(db, "sheets_retry_queue"):
+        return {"processed": 0, "succeeded": 0, "failed": 0}
+    pending = db.execute(
+        "SELECT id, op_type, payload_json, attempts FROM sheets_retry_queue WHERE status = 'pending' ORDER BY id ASC LIMIT 25"
+    ).fetchall()
+    succeeded = 0
+    failed = 0
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    for row in pending:
+        payload = json.loads(row["payload_json"])
+        if row["op_type"] == "meal_entry":
+            ok, err = push_meal_entry_to_gsheet(
+                db,
+                spreadsheet_id,
+                payload["meal_date"],
+                payload["customer_name"],
+                payload["slot"],
+                float(payload["amount"]),
+                payload.get("item_name", ""),
+            )
+        elif row["op_type"] == "menu_item":
+            ok, err = push_menu_item_to_gsheet(db, spreadsheet_id, payload["item_name"])
+        else:
+            ok, err = False, f"Unknown op_type {row['op_type']}"
+
+        if ok:
+            db.execute(
+                "UPDATE sheets_retry_queue SET status = 'done', updated_at = ? WHERE id = ?",
+                (ts, row["id"]),
+            )
+            succeeded += 1
+        else:
+            new_attempts = int(row["attempts"]) + 1
+            new_status = "failed" if new_attempts >= 10 else "pending"
+            db.execute(
+                "UPDATE sheets_retry_queue SET attempts = ?, last_error = ?, status = ?, updated_at = ? WHERE id = ?",
+                (new_attempts, err[:300], new_status, ts, row["id"]),
+            )
+            failed += 1
+    db.commit()
+    return {"processed": len(pending), "succeeded": succeeded, "failed": failed}
+
+
+def generate_reconciliation_report(db, spreadsheet_id: str) -> dict:
+    """Compare SQLite meal_entries against live Google Sheet without overwriting data."""
+    if _has_service_account_config():
+        token = _get_service_account_token()
+        khata_rows = _sa_read_range(spreadsheet_id, "Daily Meal Khata!A1:AN467", token)
+    elif shutil.which("gsheets"):
+        khata_rows = _read_sheet_range(spreadsheet_id, "Daily Meal Khata!A1:AN467")
+    else:
+        khata_rows = _fetch_public_sheet_csv(spreadsheet_id, "Daily Meal Khata")
+
+    _, _, sheet_entries = parse_daily_khata(khata_rows)
+    sheet_map = {
+        (e["meal_date"], e["customer_name"], e["slot"]): (round(float(e["amount"]), 2), e["item_name"])
+        for e in sheet_entries
+    }
+
+    db_rows = db.execute(
+        "SELECT meal_date, customer_name, slot, amount, item_name FROM meal_entries WHERE COALESCE(is_cancelled, 0) = 0"
+    ).fetchall()
+    db_map = {
+        (r["meal_date"], r["customer_name"], r["slot"]): (round(float(r["amount"] or 0), 2), r["item_name"] or "")
+        for r in db_rows
+    }
+
+    only_in_db = []
+    only_in_sheet = []
+    mismatched = []
+
+    for key, val in db_map.items():
+        if key not in sheet_map:
+            only_in_db.append({"date": format_display_date(key[0]), "customer": key[1], "slot": key[2], "db_amt": val[0], "db_item": val[1]})
+        elif sheet_map[key] != val:
+            mismatched.append({
+                "date": format_display_date(key[0]),
+                "customer": key[1],
+                "slot": key[2],
+                "db_amt": val[0],
+                "db_item": val[1],
+                "sheet_amt": sheet_map[key][0],
+                "sheet_item": sheet_map[key][1],
+            })
+
+    for key, val in sheet_map.items():
+        if key not in db_map:
+            only_in_sheet.append({"date": format_display_date(key[0]), "customer": key[1], "slot": key[2], "sheet_amt": val[0], "sheet_item": val[1]})
+
+    return {
+        "db_count": len(db_map),
+        "sheet_count": len(sheet_map),
+        "only_in_db": only_in_db,
+        "only_in_sheet": only_in_sheet,
+        "mismatched": mismatched,
+    }

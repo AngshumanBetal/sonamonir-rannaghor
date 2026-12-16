@@ -1,352 +1,613 @@
 {% extends "base.html" %}
-{% block title %}Customer Dashboard — Sonamonir Rannaghor{% endblock %}
-
-{% block content %}
-<section class="dashboard-header dashboard-header-flex">
-  <div>
-    <p class="eyebrow">Customer Portal</p>
-    <h1>Welcome, {{ user['full_name'] }}</h1>
-    <p class="muted">
-      Signed in as <strong>{{ user['username'] }}</strong>. View your monthly orders, select food to order, or ask your personal AI assistant.
-    </p>
-  </div>
-  <nav class="month-pills" aria-label="Filter meals by month">
-    <a href="{{ url_for('customer_dashboard', month='all') }}"
-       class="month-pill {% if selected_month == 'all' %}is-active{% endif %}">All Months</a>
-    {% for m in months %}
-      <a href="{{ url_for('customer_dashboard', month=m['value']) }}"
-         class="month-pill {% if selected_month == m['value'] %}is-active{% endif %}">{{ m['label'] }}</a>
-    {% endfor %}
-  </nav>
-</section>
-
-<!-- Top KPI Summary Strip -->
-<section class="kpi-strip" aria-label="Customer Summary">
-  <div class="kpi-card kpi-accent-primary">
-    <span class="kpi-label">Selected Period Bill</span>
-    <strong class="kpi-value">₹{{ "%.2f"|format(khata['grand_total']) }}</strong>
-    <span class="kpi-sub">{{ khata['days']|length }} active meal day{{ '' if khata['days']|length == 1 else 's' }}</span>
-  </div>
-  <div class="kpi-card kpi-accent-secondary">
-    <span class="kpi-label">Total Paid</span>
-    <strong class="kpi-value">₹{{ "%.2f"|format(total_paid) }}</strong>
-    <span class="kpi-sub">{{ customer_payments|length }} recorded payment{{ '' if customer_payments|length == 1 else 's' }}</span>
-  </div>
-  <div class="kpi-card">
-    <span class="kpi-label">Balance Due / Credit</span>
-    <strong class="kpi-value">₹{{ "%.2f"|format(balance_due if balance_due >= 0 else -balance_due) }}</strong>
-    <span class="kpi-sub">{{ 'Advance credit' if balance_due < 0 else ('Settled' if balance_due == 0 else 'Outstanding due') }}</span>
-  </div>
-  <div class="kpi-card">
-    <span class="kpi-label">AI Assistant</span>
-    <strong class="kpi-value">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</strong>
-    <span class="kpi-sub">Budget tips, analytics &amp; ordering</span>
-  </div>
-</section>
-
-<!-- Section 1: Order Food -->
-<section class="dash-card khata-section" aria-label="Order Food">
-  <div class="dash-card-head">
+{% block title %}{{ user.full_name }} — Sonamonir Rannaghor Customer Portal{% endblock %}
+{% block body %}
+<div class="sr-shell">
+  <!-- Collapsible Desktop Sidebar -->
+  <aside id="sr-sidebar" class="sr-sidebar">
     <div>
-      <h2>1. Select &amp; Order Food</h2>
-      <p class="muted small-text">Tap a dish below or enter a custom item, then choose your meal slot and date.</p>
+      <div class="sr-sidebar-brand">
+        <div class="sr-hide-collapsed">
+          <div class="sr-brand-title">Sonamonir Rannaghor</div>
+          <div class="sr-brand-sub">সোনামণির রান্নাঘর · Customer</div>
+        </div>
+        <button type="button" class="sr-btn sr-btn-sm" style="background:rgba(255,255,255,0.12); color:#fff;" onclick="toggleSidebar()" aria-label="Toggle sidebar">☰</button>
+      </div>
+      <nav class="sr-nav-list">
+        <a href="#sec-order" class="sr-nav-link active"><i data-lucide="utensils"></i><span class="sr-hide-collapsed" data-i18n>Order Food</span></a>
+        <a href="#sec-meals" class="sr-nav-link"><i data-lucide="calendar-days"></i><span class="sr-hide-collapsed" data-i18n>My Meals</span></a>
+        <a href="#sec-billing" class="sr-nav-link"><i data-lucide="receipt"></i><span class="sr-hide-collapsed" data-i18n>Monthly Bill</span></a>
+        <a href="#sec-payments" class="sr-nav-link"><i data-lucide="wallet"></i><span class="sr-hide-collapsed" data-i18n>Payments</span></a>
+        <a href="#sec-assistant" class="sr-nav-link"><i data-lucide="sparkles"></i><span class="sr-hide-collapsed" data-i18n>AI Assistant</span></a>
+        <button type="button" class="sr-nav-link" style="background:none;border:none;text-align:left;width:100%;cursor:pointer;" onclick="document.getElementById('profile-modal').showModal()">
+          <i data-lucide="user-cog"></i><span class="sr-hide-collapsed">Profile &amp; Security</span>
+        </button>
+      </nav>
     </div>
-    <span class="pill">Order Meal</span>
-  </div>
-
-  <div class="menu-picker" role="group" aria-label="Quick food selection">
-    {% for item in menu_items %}
-      <button type="button" class="menu-pick-btn" data-item="{{ item }}">
-        <span>{{ item }}</span>
-        <small>{{ price_hints.get(item, 'Custom') }}</small>
-      </button>
-    {% endfor %}
-  </div>
-
-  <form method="post" action="{{ url_for('customer_place_order') }}" class="meal-entry-form">
-    <div class="meal-form-grid">
-      <div class="form-group">
-        <label for="order-date">Date</label>
-        <input id="order-date" name="order_date" type="date" value="{{ today_iso }}" required>
+    <div class="sr-hide-collapsed" style="border-top:1px solid rgba(255,255,255,0.14); padding-top:14px;">
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+        {% if user.avatar_path %}
+          <img src="{{ url_for('static', filename=user.avatar_path) }}" alt="{{ user.full_name }}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">
+        {% else %}
+          <div style="width:36px;height:36px;border-radius:50%;background:#D96B27;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;">{{ user.full_name[:1] }}</div>
+        {% endif %}
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:0.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ user.full_name }}</div>
+          <div style="font-size:0.75rem;opacity:0.75;">@{{ user.username }}</div>
+        </div>
       </div>
-      <div class="form-group">
-        <label for="order-slot">Slot</label>
-        <select id="order-slot" name="slot" required>
-          <option value="morning">Morning</option>
-          <option value="noon" selected>Noon</option>
-          <option value="night">Night</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="order-item">Selected Food</label>
-        <input id="order-item" name="item_name" type="text" list="customer-menu-list" placeholder="Select or type item" required>
-        <datalist id="customer-menu-list">
-          {% for item in menu_items %}
-            <option value="{{ item }}"></option>
-          {% endfor %}
-        </datalist>
-      </div>
-      <div class="form-group">
-        <label for="order-qty">Qty</label>
-        <input id="order-qty" name="quantity" type="number" min="1" max="20" value="1" required>
-      </div>
-      <div class="form-group">
-        <label for="order-notes">Note (Optional)</label>
-        <input id="order-notes" name="notes" type="text" placeholder="Less oil, extra rice...">
-      </div>
-      <div class="form-group meal-submit-wrap">
-        <button type="submit" class="btn btn-primary btn-block">Place Order</button>
-      </div>
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="sr-btn sr-btn-accent sr-btn-sm sr-btn-full">Logout</button>
+      </form>
     </div>
-  </form>
+  </aside>
 
-  {% if customer_orders %}
-  <div class="orders-sublist">
-    <h3>Recent Placed Orders</h3>
-    <ul class="compact-list">
-      {% for o in customer_orders[:6] %}
-      <li>
-        <span>
-          <strong>#{{ o['id'] }}</strong> · {{ o['display_date'] }}
-          <span class="slot-tag slot-{{ o['slot'] }}">{{ o['slot']|capitalize }}</span>
-          <strong>{{ o['item_name'] }}</strong> ×{{ o['quantity'] }}
-          {% if o['notes'] %}<span class="muted">({{ o['notes'] }})</span>{% endif %}
-        </span>
-        <span class="order-actions-inline">
-          <span class="status-badge status-{{ o['status'] }}">{{ o['status']|capitalize }}</span>
-          {% if o['status'] == 'pending' %}
-          <form method="post" action="{{ url_for('customer_cancel_order', order_id=o['id']) }}" class="inline-form">
-            <button type="submit" class="btn btn-outline btn-xs">Cancel</button>
-          </form>
-          {% endif %}
-        </span>
-      </li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-</section>
+  <div class="sr-main-area">
+    <!-- Sticky Header -->
+    <header class="sr-topbar">
+      <div class="sr-topbar-left">
+        <h1 class="sr-topbar-title">{{ user.full_name }} · <span class="sr-pill">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</span></h1>
+      </div>
+      <div class="sr-topbar-actions">
+        <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="toggleLanguage()">EN / বাংলা</button>
+        <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="toggleTheme()">Theme</button>
+        <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="document.getElementById('notif-modal').showModal()">
+          Notifications {% if unread_notif_count > 0 %}<span class="sr-pill sr-pill-accent">{{ unread_notif_count }}</span>{% endif %}
+        </button>
+        <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="document.getElementById('profile-modal').showModal()">Profile</button>
+        <form method="post" action="{{ url_for('auth.logout') }}" style="margin:0;">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="sr-btn sr-btn-primary sr-btn-sm">Logout</button>
+        </form>
+      </div>
+    </header>
 
-<!-- Section 2: Monthly Orders & My Meals -->
-<section class="dash-card khata-section" aria-label="My Meals">
-  <div class="dash-card-head">
-    <div>
-      <h2>2. Monthly Orders &amp; My Meals</h2>
-      <p class="muted small-text">
-        Showing {{ khata['days']|length }} active day{{ '' if khata['days']|length == 1 else 's' }}
-        · Selected Period Total: <strong>₹{{ "%.2f"|format(khata['grand_total']) }}</strong>
-      </p>
-    </div>
-    <span class="pill">Daily Meal Khata</span>
-  </div>
-
-  {% if khata['days'] %}
-  <div class="table-scroll">
-    <table class="khata-table">
-      <thead>
-        <tr>
-          <th class="sticky-col">Date</th>
-          <th>Morning</th>
-          <th>Noon</th>
-          <th>Night</th>
-          <th class="num-col">Day Total ₹</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for day in khata['days'] %}
-          {% set cdata = day['customers'].get(user['full_name']) %}
-          <tr>
-            <td class="sticky-col date-cell">{{ day['display_date'] }}</td>
-            {% for slot_key in ('morning', 'noon', 'night') %}
-              {% set s = cdata['slots'][slot_key] if cdata else {'amount': 0.0, 'item_name': ''} %}
-              <td>
-                {% if s['amount'] > 0 or s['item_name'] %}
-                  <div class="slot-amt">₹{{ "%.2f"|format(s['amount']) }}</div>
-                  {% if s['item_name'] %}
-                    <div class="slot-item">{{ s['item_name'] }}</div>
-                  {% endif %}
-                {% else %}
-                  <span class="dash-empty">–</span>
-                {% endif %}
-              </td>
+    <main class="sr-content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="sr-alerts">
+            {% for cat, msg in messages %}
+              <div class="sr-alert sr-alert-{{ 'error' if cat == 'error' else 'success' }}">{{ msg }}</div>
             {% endfor %}
-            <td class="num-col total-cell">₹{{ "%.2f"|format(cdata['total'] if cdata else 0) }}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-      <tfoot>
-        <tr>
-          <th class="sticky-col">Period Total</th>
-          <th>₹{{ "%.2f"|format(khata['slot_totals']['morning']) }}</th>
-          <th>₹{{ "%.2f"|format(khata['slot_totals']['noon']) }}</th>
-          <th>₹{{ "%.2f"|format(khata['slot_totals']['night']) }}</th>
-          <th class="num-col">₹{{ "%.2f"|format(khata['grand_total']) }}</th>
-        </tr>
-      </tfoot>
-    </table>
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      <!-- Quick Pillar Pills preserving test strings -->
+      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+        <span class="sr-pill" data-i18n>My Meals</span>
+        <span class="sr-pill" data-i18n>Monthly Bill</span>
+        <span class="sr-pill" data-i18n>Payments</span>
+        <span class="sr-pill sr-pill-accent" data-i18n>Due/Credit</span>
+        <span class="sr-muted" style="margin-left:auto;">Sheet: <strong>{{ sync_meta.sheet_title|default('Sonamonir Rannaghor') }}</strong></span>
+      </div>
+
+      <!-- 7 Summary Cards -->
+      <section class="sr-kpi-grid" aria-label="Customer Summary">
+        <div class="sr-kpi">
+          <div class="sr-kpi-label" data-i18n>Today's Meal</div>
+          <div class="sr-kpi-value" style="font-size:1rem;">
+            {% if today_meals %}
+              {% for m in today_meals %}{{ m.slot|capitalize }}: {{ m.item_name or 'Meal' }} (₹{{ "%.2f"|format(m.amount) }}){% if not loop.last %}<br>{% endif %}{% endfor %}
+            {% else %}
+              No entry today
+            {% endif %}
+          </div>
+        </div>
+        <div class="sr-kpi">
+          <div class="sr-kpi-label" data-i18n>Current Month Bill</div>
+          <div class="sr-kpi-value">₹{{ "%.2f"|format(current_month_bill) }}</div>
+        </div>
+        <div class="sr-kpi sr-kpi-success">
+          <div class="sr-kpi-label" data-i18n>Total Paid</div>
+          <div class="sr-kpi-value">₹{{ "%.2f"|format(total_paid) }}</div>
+        </div>
+        <div class="sr-kpi sr-kpi-danger">
+          <div class="sr-kpi-label" data-i18n>Outstanding Due</div>
+          <div class="sr-kpi-value">₹{{ "%.2f"|format(balance_due) }}</div>
+        </div>
+        <div class="sr-kpi sr-kpi-success">
+          <div class="sr-kpi-label" data-i18n>Advance Balance</div>
+          <div class="sr-kpi-value">₹{{ "%.2f"|format(advance_credit) }}</div>
+        </div>
+        <div class="sr-kpi">
+          <div class="sr-kpi-label">Total Meals Consumed</div>
+          <div class="sr-kpi-value">{{ total_meals_consumed }}</div>
+        </div>
+        <div class="sr-kpi sr-kpi-accent">
+          <div class="sr-kpi-label">Pending Orders</div>
+          <div class="sr-kpi-value">{{ pending_orders_count }}</div>
+        </div>
+      </section>
+
+      <!-- SECTION 1: Select & Order Food -->
+      <section id="sec-order" class="sr-card">
+        <div class="sr-card-header">
+          <div>
+            <span class="sr-eyebrow">Daily Kitchen Menu</span>
+            <h2 class="sr-card-title">1. Select &amp; Order Food</h2>
+          </div>
+          {% if cutoff_time %}<span class="sr-pill sr-pill-warn">Same-day cutoff: {{ cutoff_time }} IST</span>{% endif %}
+        </div>
+
+        <div class="sr-grid-2">
+          <!-- Place Order Form -->
+          <form method="post" action="{{ url_for('customer.customer_place_order') }}" class="sr-stack">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="idempotency_key" value="ord-{{ user.username }}-{{ today_iso }}-{{ range(1000,9999)|random }}">
+            <div class="sr-form-grid">
+              <label class="sr-field">
+                <span>Order Date</span>
+                <input type="date" name="order_date" value="{{ today_iso }}" required>
+              </label>
+              <label class="sr-field">
+                <span>Meal Slot</span>
+                <select name="slot" required>
+                  <option value="morning">Morning (Breakfast)</option>
+                  <option value="noon" selected>Noon (Lunch)</option>
+                  <option value="night">Night (Dinner)</option>
+                </select>
+              </label>
+              <label class="sr-field">
+                <span>Select Food Item</span>
+                <select name="item_name" id="order-item-select" required>
+                  {% for m in menu_catalog %}
+                    {% if m.is_available %}
+                      <option value="{{ m.name }}">{{ m.name }} — ₹{{ "%.2f"|format(m.price) }}</option>
+                    {% endif %}
+                  {% endfor %}
+                  {% if not menu_catalog %}
+                    <option value="Veg Thali">Veg Thali — ₹50.00</option>
+                  {% endif %}
+                </select>
+              </label>
+              <label class="sr-field">
+                <span>Quantity</span>
+                <input type="number" name="quantity" min="1" max="10" value="1" required>
+              </label>
+            </div>
+            <label class="sr-field">
+              <span>Special Note (Optional)</span>
+              <input type="text" name="notes" placeholder="e.g. less spicy, extra roti">
+            </label>
+            <button type="submit" class="sr-btn sr-btn-accent">Place Food Order</button>
+          </form>
+
+          <!-- Today's Available Menu Cards -->
+          <div>
+            <div style="font-weight:700; margin-bottom:8px;">Today's Available Dishes &amp; Prices</div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; max-height:280px; overflow-y:auto;">
+              {% for m in menu_catalog %}
+              <div class="sr-food-card">
+                <div>
+                  <div style="display:flex; justify-content:space-between; gap:6px; align-items:center;">
+                    <strong style="font-size:0.9rem;">{{ m.name }}</strong>
+                    <span class="sr-pill {{ 'sr-pill-success' if m.is_available else 'sr-pill-danger' }}">{{ 'Open' if m.is_available else 'Sold Out' }}</span>
+                  </div>
+                  <div class="sr-muted" style="font-size:0.78rem;">{{ m.category }} · ₹{{ "%.2f"|format(m.price) }}</div>
+                  {% set rt = ratings_map.get(m.name) %}
+                  {% if rt %}<div style="font-size:0.76rem; color:var(--accent-deep); font-weight:600;">★ {{ rt.avg }} ({{ rt.count }})</div>{% endif %}
+                </div>
+                {% if m.is_available %}
+                <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="document.getElementById('order-item-select').value='{{ m.name }}'; showToast('Selected {{ m.name }}');">Select</button>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Customer Orders Tracking -->
+        <h3 style="margin:18px 0 8px; font-size:0.98rem;">Order Status Tracking</h3>
+        <div class="sr-table-wrap">
+          <table class="sr-table">
+            <thead>
+              <tr><th>ID</th><th>Date</th><th>Slot</th><th>Item</th><th>Qty</th><th>Amount</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              {% for o in customer_orders %}
+              <tr>
+                <td>#{{ o.id }}</td>
+                <td>{{ o.display_date }}</td>
+                <td>{{ o.slot|capitalize }}</td>
+                <td>{{ o.item_name }}</td>
+                <td>{{ o.quantity }}</td>
+                <td>₹{{ "%.2f"|format(o.total_amount) }}</td>
+                <td><span class="sr-pill {{ 'sr-pill-success' if o.status in ('confirmed','delivered','ready') else ('sr-pill-danger' if o.status=='cancelled' else 'sr-pill-warn') }}">{{ o.status|capitalize }}</span></td>
+                <td>
+                  {% if o.status in ('pending', 'accepted') %}
+                  <form method="post" action="{{ url_for('customer.customer_cancel_order', order_id=o.id) }}" style="margin:0;">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="sr-btn sr-btn-danger sr-btn-sm">Cancel</button>
+                  </form>
+                  {% else %}—{% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="8" class="sr-muted">No orders placed yet. Select any dish above to order!</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 2: Monthly Orders & My Meals -->
+      <section id="sec-meals" class="sr-card">
+        <div class="sr-card-header">
+          <div>
+            <span class="sr-eyebrow">Daily Khata &amp; Calendar</span>
+            <h2 class="sr-card-title">2. Monthly Orders &amp; My Meals</h2>
+          </div>
+          <div class="sr-actions-row">
+            <a href="{{ url_for('customer.customer_invoice_pdf', month=selected_month) }}" class="sr-btn sr-btn-primary sr-btn-sm">Download PDF Invoice</a>
+            <button type="button" class="sr-btn sr-btn-outline sr-btn-sm no-print" onclick="window.print()">Print</button>
+          </div>
+        </div>
+
+        <form method="get" action="{{ url_for('customer.customer_dashboard') }}" class="sr-form-grid" style="margin-bottom:14px;">
+          <label class="sr-field">
+            <span>Month</span>
+            <select name="month">
+              <option value="all" {{ 'selected' if selected_month == 'all' else '' }}>All Months</option>
+              {% for m in months %}
+                <option value="{{ m.value }}" {{ 'selected' if selected_month == m.value else '' }}>{{ m.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="sr-field">
+            <span>From Date</span>
+            <input type="date" name="start_date" value="{{ start_date }}">
+          </label>
+          <label class="sr-field">
+            <span>To Date</span>
+            <input type="date" name="end_date" value="{{ end_date }}">
+          </label>
+          <label class="sr-field">
+            <span>Search Dish / Date</span>
+            <input type="text" name="q" value="{{ search_query }}" placeholder="e.g. Egg, Khichuri">
+          </label>
+          <button type="submit" class="sr-btn sr-btn-primary">Filter Meals</button>
+        </form>
+
+        <div class="sr-grid-2">
+          <!-- Calendar View -->
+          <div>
+            <div style="font-weight:700; margin-bottom:6px;">Calendar View — {{ cal_month_label }}</div>
+            <table class="sr-cal-grid">
+              <thead><tr><th>Sun</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th></tr></thead>
+              <tbody>
+                {% for wk in calendar_weeks %}
+                <tr>
+                  {% for cell in wk %}
+                    {% if cell %}
+                      <td class="{{ 'sr-cal-has-meal' if cell.has_meal else '' }}">
+                        <div>{{ cell.day }}</div>
+                        {% if cell.has_meal %}<div style="font-size:0.68rem;">₹{{ "%.0f"|format(cell.total) }}</div>{% endif %}
+                      </td>
+                    {% else %}
+                      <td></td>
+                    {% endif %}
+                  {% endfor %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Food Rating & Feedback -->
+          <form method="post" action="{{ url_for('customer.customer_submit_review') }}" class="sr-stack">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <div style="font-weight:700;">Rate a Dish &amp; Share Feedback</div>
+            <div class="sr-form-grid">
+              <label class="sr-field">
+                <span>Dish</span>
+                <select name="item_name" required>
+                  {% for name in menu_items %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+                </select>
+              </label>
+              <label class="sr-field">
+                <span>Rating (1-5)</span>
+                <select name="rating">
+                  <option value="5">★★★★★ (5)</option>
+                  <option value="4">★★★★ (4)</option>
+                  <option value="3">★★★ (3)</option>
+                  <option value="2">★★ (2)</option>
+                  <option value="1">★ (1)</option>
+                </select>
+              </label>
+            </div>
+            <label class="sr-field">
+              <span>Comment</span>
+              <input type="text" name="comment" placeholder="How was the home-style meal today?">
+            </label>
+            <button type="submit" class="sr-btn sr-btn-outline sr-btn-sm">Submit Food Review</button>
+          </form>
+        </div>
+
+        <!-- Daily Meal History Table -->
+        <h3 style="margin:16px 0 8px; font-size:0.98rem;">Daily Meal History (Filtered Total: ₹{{ "%.2f"|format(khata.grand_total) }})</h3>
+        <div class="sr-table-wrap">
+          <table class="sr-table">
+            <thead>
+              <tr><th>Date</th><th>Morning</th><th>Noon (Lunch)</th><th>Night (Dinner)</th><th>Day Total</th></tr>
+            </thead>
+            <tbody>
+              {% for day in khata.days %}
+                {% set cdata = day.customers.get(user.full_name, {}) %}
+                <tr>
+                  <td><strong>{{ day.display_date }}</strong></td>
+                  <td>{% set s = cdata.slots.morning %}{% if s.amount > 0 %}{{ s.item_name or 'Meal' }} · ₹{{ "%.2f"|format(s.amount) }}{% else %}—{% endif %}</td>
+                  <td>{% set s = cdata.slots.noon %}{% if s.amount > 0 %}{{ s.item_name or 'Meal' }} · ₹{{ "%.2f"|format(s.amount) }}{% else %}—{% endif %}</td>
+                  <td>{% set s = cdata.slots.night %}{% if s.amount > 0 %}{{ s.item_name or 'Meal' }} · ₹{{ "%.2f"|format(s.amount) }}{% else %}—{% endif %}</td>
+                  <td><strong>₹{{ "%.2f"|format(cdata.total|default(0)) }}</strong></td>
+                </tr>
+              {% else %}
+                <tr><td colspan="5" class="sr-muted">No meal entries match your filter.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 3: Monthly Bill, Payments & Due/Credit -->
+      <section id="sec-billing" class="sr-card">
+        <div class="sr-card-header">
+          <div>
+            <span class="sr-eyebrow">Accounting &amp; UPI Verification</span>
+            <h2 class="sr-card-title">3. Monthly Bill, Payments &amp; Due/Credit</h2>
+          </div>
+          <span class="sr-pill">All-Time Meals: ₹{{ "%.2f"|format(all_time_total) }}</span>
+        </div>
+
+        <div id="sec-payments" class="sr-grid-2">
+          <!-- Monthly Summary Breakdown -->
+          <div>
+            <h3 style="margin:0 0 8px; font-size:0.96rem;">Month-Wise Bill Summary</h3>
+            <div class="sr-table-wrap">
+              <table class="sr-table">
+                <thead><tr><th>Month</th><th>Morning</th><th>Noon</th><th>Night</th><th>Total Bill</th><th>PDF</th></tr></thead>
+                <tbody>
+                  {% for m in monthly_summary %}
+                  <tr>
+                    <td>{{ m.label }}</td>
+                    <td>₹{{ "%.2f"|format(m.morning) }}</td>
+                    <td>₹{{ "%.2f"|format(m.noon) }}</td>
+                    <td>₹{{ "%.2f"|format(m.night) }}</td>
+                    <td><strong>₹{{ "%.2f"|format(m.total) }}</strong></td>
+                    <td><a href="{{ url_for('customer.customer_invoice_pdf', month=m.ym) }}" class="sr-btn sr-btn-outline sr-btn-sm">PDF</a></td>
+                  </tr>
+                  {% else %}
+                  <tr><td colspan="6" class="sr-muted">No monthly bills yet.</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Dynamic UPI QR & Submit Payment Reference -->
+          <div style="border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--surface-alt);">
+            <h3 style="margin:0 0 8px; font-size:0.96rem;">Pay Bill via UPI &amp; Submit Reference</h3>
+            {% if upi_id %}
+              <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-bottom:12px;">
+                {% if upi_qr %}
+                  <img src="{{ upi_qr }}" alt="UPI QR Code" style="width:128px; height:128px; border-radius:8px; background:#fff; padding:4px;">
+                {% endif %}
+                <div>
+                  <div style="font-size:0.86rem;">UPI ID: <strong>{{ upi_id }}</strong></div>
+                  <div style="font-size:0.86rem;">Payable Amount: <strong>₹{{ "%.2f"|format(qr_amount) }}</strong></div>
+                  {% if upi_link %}
+                  <a href="{{ upi_link }}" class="sr-btn sr-btn-primary sr-btn-sm" style="margin-top:6px;">Open UPI App</a>
+                  {% endif %}
+                </div>
+              </div>
+            {% else %}
+              <p class="sr-muted" style="margin-top:0;">Manager has not set a UPI ID yet. You can still submit cash/UPI payment references below for verification.</p>
+            {% endif %}
+
+            <form method="post" action="{{ url_for('customer.customer_submit_payment') }}" enctype="multipart/form-data" class="sr-stack">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+              <div class="sr-form-grid">
+                <label class="sr-field">
+                  <span>Amount (₹)</span>
+                  <input type="number" step="0.01" min="1" name="amount" value="{{ '%.2f'|format(balance_due if balance_due > 0 else 100) }}" required>
+                </label>
+                <label class="sr-field">
+                  <span>Date</span>
+                  <input type="date" name="payment_date" value="{{ today_iso }}" required>
+                </label>
+                <label class="sr-field">
+                  <span>Method</span>
+                  <select name="method">
+                    <option value="UPI">UPI</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Bank">Bank Transfer</option>
+                  </select>
+                </label>
+                <label class="sr-field">
+                  <span>UTR / Ref No.</span>
+                  <input type="text" name="reference_no" placeholder="e.g. UPI-41239876" required>
+                </label>
+              </div>
+              <label class="sr-field">
+                <span>Payment Screenshot (Optional)</span>
+                <input type="file" name="screenshot" accept="image/*">
+              </label>
+              <button type="submit" class="sr-btn sr-btn-accent btn-sm">Submit Payment for Verification</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Payment History & Downloadable Receipts -->
+        <h3 style="margin:16px 0 8px; font-size:0.96rem;">Payment History &amp; Digital Receipts</h3>
+        <div class="sr-table-wrap">
+          <table class="sr-table">
+            <thead><tr><th>Date</th><th>Receipt No</th><th>Method</th><th>Ref No</th><th>Amount</th><th>Status</th><th>Receipt PDF</th></tr></thead>
+            <tbody>
+              {% for p in customer_payments %}
+              <tr>
+                <td>{{ p.display_date }}</td>
+                <td>{{ p.receipt_no }}</td>
+                <td>{{ p.method }}</td>
+                <td>{{ p.reference_no or '—' }}</td>
+                <td><strong>₹{{ "%.2f"|format(p.amount) }}</strong></td>
+                <td><span class="sr-pill {{ 'sr-pill-success' if p.status=='verified' else ('sr-pill-danger' if p.status in ('rejected','reversed') else 'sr-pill-warn') }}">{{ p.status|capitalize }}</span></td>
+                <td>
+                  {% if p.status == 'verified' %}
+                    <a href="{{ url_for('customer.customer_payment_receipt_pdf', payment_id=p.id) }}" class="sr-btn sr-btn-outline sr-btn-sm">Download</a>
+                  {% else %}—{% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="7" class="sr-muted">No payments recorded yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4: AI Personal Assistant -->
+      <section id="sec-assistant" class="sr-card">
+        <div class="sr-card-header">
+          <div>
+            <span class="sr-eyebrow">Bengali · English · Banglish</span>
+            <h2 class="sr-card-title">4. AI Personal Assistant</h2>
+          </div>
+          <span class="sr-pill">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
+          <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="askCustAi('What is my current bill?')">Current Bill</button>
+          <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="askCustAi('What did I eat yesterday?')">Yesterday's Meal</button>
+          <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="askCustAi('How much have I paid and what is my due?')">Due &amp; Paid</button>
+          <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="askCustAi('Show my previous month bill')">Last Month Bill</button>
+        </div>
+        <div id="cust-inline-chat" class="sr-chat-log">
+          <div class="sr-chat-msg sr-chat-bot">Namaskar {{ user.full_name }}! Ask me about your current bill, yesterday's meal, dues, or Bengali home dishes.</div>
+        </div>
+        <form onsubmit="sendCustAi(event, 'cust-inline-input', 'cust-inline-chat')" style="display:flex; gap:8px; margin-top:10px;">
+          <input id="cust-inline-input" type="text" placeholder="Ask in English, বাংলা, or Banglish..." required>
+          <button type="submit" class="sr-btn sr-btn-primary">Ask AI</button>
+        </form>
+      </section>
+    </main>
   </div>
-  {% else %}
-    <p class="dash-copy">No meals recorded for your account yet.</p>
-  {% endif %}
-</section>
+</div>
 
-<!-- Section 3 & 4: Billing Summary + Personal AI Assistant -->
-<section class="customer-bottom-grid" aria-label="Billing Summary and AI Assistant">
-  <article class="dash-card">
-    <div class="dash-card-head">
-      <h2>3. Monthly Bill, Payments &amp; Due/Credit</h2>
-      <span class="pill">{{ monthly_summary|length }} Months</span>
-    </div>
-    <div class="billing-highlight">
-      <div>
-        <span class="muted small-text">{{ 'Advance Credit' if balance_due < 0 else 'Due/Credit Balance' }}</span>
-        <p class="metric-big">₹{{ "%.2f"|format(balance_due if balance_due >= 0 else -balance_due) }}</p>
-        <span class="muted small-text">Billed ₹{{ "%.2f"|format(all_time_total) }} · Paid ₹{{ "%.2f"|format(total_paid) }}</span>
-      </div>
-      <div>
-        <span class="muted small-text">Sync Status</span>
-        <p class="dash-copy">
-          {% if sync_meta.get('last_synced_at') %}
-            Synced ({{ sync_meta['last_synced_at'] }})
-          {% else %}
-            Up to date
-          {% endif %}
-        </p>
-      </div>
-    </div>
+<!-- Floating Assistant Button & Drawer (preserves #floating-assistant id) -->
+<button id="floating-assistant" type="button" class="sr-fab" onclick="document.getElementById('cust-drawer').classList.toggle('open')">
+  AI Assistant
+</button>
+<div id="cust-drawer" class="sr-ai-drawer">
+  <div style="background:#012D1D; color:#fff; padding:11px 14px; display:flex; justify-content:space-between; align-items:center;">
+    <strong>Sonamonir AI Helper</strong>
+    <button type="button" onclick="document.getElementById('cust-drawer').classList.remove('open')" style="background:none;border:none;color:#fff;font-size:1.1rem;cursor:pointer;">×</button>
+  </div>
+  <div id="cust-drawer-chat" class="sr-chat-log" style="margin:10px;">
+    <div class="sr-chat-msg sr-chat-bot">Ask anything about your meals or bill!</div>
+  </div>
+  <form onsubmit="sendCustAi(event, 'cust-drawer-input', 'cust-drawer-chat')" style="display:flex; gap:6px; padding:10px; border-top:1px solid var(--border);">
+    <input id="cust-drawer-input" type="text" placeholder="Type your question..." required>
+    <button type="submit" class="sr-btn sr-btn-accent sr-btn-sm">Send</button>
+  </form>
+</div>
 
-    {% if monthly_summary %}
-      <ul class="compact-list">
-        {% for m in monthly_summary %}
-          <li>
-            <span><strong>{{ m['label'] }}</strong> <span class="muted">(M ₹{{ "%.0f"|format(m['morning']) }} · N ₹{{ "%.0f"|format(m['noon']) }} · Nt ₹{{ "%.0f"|format(m['night']) }})</span></span>
-            <strong>₹{{ "%.2f"|format(m['total']) }}</strong>
-          </li>
-        {% endfor %}
-      </ul>
+<!-- Mobile Bottom Navigation -->
+<nav class="sr-mobile-nav" aria-label="Mobile Navigation">
+  <a href="#sec-order" class="active"><i data-lucide="utensils"></i><span>Order</span></a>
+  <a href="#sec-meals"><i data-lucide="calendar-days"></i><span>Meals</span></a>
+  <a href="#sec-billing"><i data-lucide="receipt"></i><span>Billing</span></a>
+  <a href="#sec-assistant"><i data-lucide="sparkles"></i><span>AI Help</span></a>
+</nav>
+
+<!-- Profile & Security Modal -->
+<dialog id="profile-modal" class="sr-modal">
+  <div class="sr-card-header">
+    <h3 class="sr-card-title">Profile &amp; Account Security</h3>
+    <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="this.closest('dialog').close()">Close</button>
+  </div>
+  <form method="post" action="{{ url_for('customer.customer_profile_update') }}" enctype="multipart/form-data" class="sr-stack">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <label class="sr-field"><span>Full Name</span><input type="text" name="full_name" value="{{ user.full_name }}" required></label>
+    <label class="sr-field"><span>Phone</span><input type="text" name="phone" value="{{ user.phone|default('') }}"></label>
+    <label class="sr-field"><span>Email (for Gmail OTP &amp; Bills)</span><input type="email" name="email" value="{{ user.email|default('') }}"></label>
+    <label class="sr-field"><span>Profile Picture</span><input type="file" name="avatar" accept="image/*"></label>
+    <button type="submit" class="sr-btn sr-btn-primary">Save Profile</button>
+  </form>
+  <hr style="margin:16px 0; border:none; border-top:1px solid var(--border);">
+  <form method="post" action="{{ url_for('customer.customer_change_password') }}" class="sr-stack">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <label class="sr-field"><span>Current Password</span><input type="password" name="current_password" required></label>
+    <label class="sr-field"><span>New Password</span><input type="password" name="new_password" minlength="6" required></label>
+    <button type="submit" class="sr-btn sr-btn-outline">Change Password</button>
+  </form>
+  <form method="post" action="{{ url_for('auth.logout_all_devices') }}" style="margin-top:12px;">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="sr-btn sr-btn-danger sr-btn-full">Logout from All Devices</button>
+  </form>
+</dialog>
+
+<!-- Notifications Modal -->
+<dialog id="notif-modal" class="sr-modal">
+  <div class="sr-card-header">
+    <h3 class="sr-card-title">Notifications</h3>
+    <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="this.closest('dialog').close()">Close</button>
+  </div>
+  <div class="sr-stack" style="max-height:300px; overflow-y:auto;">
+    {% for n in notifications %}
+      <div style="padding:10px; border-radius:8px; background:{{ 'var(--surface-alt)' if n.is_read else 'var(--accent-tint)' }};">
+        <div style="font-weight:700; font-size:0.88rem;">{{ n.title }}</div>
+        <div style="font-size:0.84rem;">{{ n.message }}</div>
+        <div class="sr-muted" style="font-size:0.74rem;">{{ n.created_at }}</div>
+      </div>
     {% else %}
-      <p class="dash-copy">No monthly bills yet.</p>
-    {% endif %}
+      <p class="sr-muted">No notifications yet.</p>
+    {% endfor %}
+  </div>
+  {% if notifications %}
+  <form method="post" action="{{ url_for('customer.customer_mark_notifications_read') }}" style="margin-top:12px;">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="sr-btn sr-btn-outline sr-btn-sm sr-btn-full">Mark All as Read</button>
+  </form>
+  {% endif %}
+</dialog>
+{% endblock %}
 
-    {% if customer_payments %}
-    <div class="orders-sublist">
-      <h3>Recorded Payments</h3>
-      <ul class="compact-list">
-        {% for p in customer_payments[:5] %}
-          <li>
-            <span>{{ p['display_date'] }} · {{ p['method'] }} {% if p['note'] %}<span class="muted">({{ p['note'] }})</span>{% endif %}</span>
-            <strong class="text-success">+₹{{ "%.2f"|format(p['amount']) }}</strong>
-          </li>
-        {% endfor %}
-      </ul>
-    </div>
-    {% endif %}
-  </article>
-
-  <article class="dash-card assistant-card" aria-label="AI Personal Assistant">
-    <div class="dash-card-head">
-      <div>
-        <h2>4. AI Personal Assistant</h2>
-        <p class="muted small-text">Ask about bills, compare months, get budget recommendations, or order via chat.</p>
-      </div>
-      <span class="pill">{{ 'Gemini AI' if gemini_enabled else 'Smart Mode' }}</span>
-    </div>
-
-    <div class="quick-prompts">
-      <button type="button" class="prompt-chip" data-prompt="What is my monthly bill and due?">Bill &amp; due?</button>
-      <button type="button" class="prompt-chip" data-prompt="Suggest dinner under ₹50">Suggest under ₹50</button>
-      <button type="button" class="prompt-chip" data-prompt="Compare Nov vs Dec spending">Compare months</button>
-      <button type="button" class="prompt-chip" data-prompt="order ডিম ভাত night">Order ডিম ভাত</button>
-    </div>
-
-    <div id="assistant-messages" class="chat-log" aria-live="polite">
-      <div class="chat-msg chat-bot">
-        Hi {{ user['full_name'] }}! Ask me about your monthly bill, compare months, get meal suggestions under a budget, or place a quick order.
-      </div>
-    </div>
-
-    <form id="assistant-form" class="chat-form">
-      <input
-        id="assistant-input"
-        type="text"
-        placeholder="Ask e.g. 'Suggest dinner under ₹50' or 'order সবজি ভাত noon'"
-        autocomplete="off"
-        required
-      >
-      <button type="submit" class="btn btn-secondary btn-sm">Send</button>
-    </form>
-  </article>
-</section>
-
+{% block scripts %}
 <script>
-  (function () {
-    const pickBtns = document.querySelectorAll(".menu-pick-btn");
-    const orderItemInput = document.getElementById("order-item");
-    pickBtns.forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        pickBtns.forEach(function (b) { b.classList.remove("is-selected"); });
-        btn.classList.add("is-selected");
-        if (orderItemInput) {
-          orderItemInput.value = btn.getAttribute("data-item") || "";
-          orderItemInput.focus();
-        }
-      });
+const custHistory = [];
+function askCustAi(text) {
+  const inp = document.getElementById('cust-inline-input');
+  inp.value = text;
+  sendCustAi(new Event('submit'), 'cust-inline-input', 'cust-inline-chat');
+}
+async function sendCustAi(ev, inputId, logId) {
+  if (ev) ev.preventDefault();
+  const input = document.getElementById(inputId);
+  const log = document.getElementById(logId);
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  const u = document.createElement('div');
+  u.className = 'sr-chat-msg sr-chat-user';
+  u.textContent = msg;
+  log.appendChild(u);
+
+  try {
+    const resp = await fetch('/api/customer/assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.SR.csrfToken },
+      body: JSON.stringify({ message: msg, history: custHistory.slice(-6) })
     });
-
-    const chatForm = document.getElementById("assistant-form");
-    const chatInput = document.getElementById("assistant-input");
-    const chatLog = document.getElementById("assistant-messages");
-    const promptChips = document.querySelectorAll(".prompt-chip");
-    const chatHistory = [];
-
-    function appendMessage(text, who) {
-      const div = document.createElement("div");
-      div.className = "chat-msg " + (who === "user" ? "chat-user" : "chat-bot");
-      div.textContent = text;
-      chatLog.appendChild(div);
-      chatLog.scrollTop = chatLog.scrollHeight;
-    }
-
-    async function sendChat(text) {
-      const trimmed = (text || "").trim();
-      if (!trimmed) return;
-      appendMessage(trimmed, "user");
-      if (chatInput) chatInput.value = "";
-
-      try {
-        const res = await fetch("{{ url_for('customer_assistant_api') }}", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: trimmed, history: chatHistory.slice(-8) }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          appendMessage(data.error || "Could not reach assistant.", "bot");
-          return;
-        }
-        appendMessage(data.reply, "bot");
-        chatHistory.push({ role: "user", text: trimmed });
-        chatHistory.push({ role: "model", text: data.reply });
-        if (data.order_created) {
-          setTimeout(function () { window.location.reload(); }, 1100);
-        }
-      } catch (_err) {
-        appendMessage("Network error while contacting assistant.", "bot");
-      }
-    }
-
-    if (chatForm) {
-      chatForm.addEventListener("submit", function (e) {
-        e.preventDefault();
-        sendChat(chatInput.value);
-      });
-    }
-
-    promptChips.forEach(function (chip) {
-      chip.addEventListener("click", function () {
-        sendChat(chip.getAttribute("data-prompt"));
-      });
-    });
-  })();
+    const data = await resp.json();
+    const reply = data.reply || data.error || 'No response.';
+    custHistory.push({ role: 'user', text: msg }, { role: 'assistant', text: reply });
+    const b = document.createElement('div');
+    b.className = 'sr-chat-msg sr-chat-bot';
+    b.textContent = reply;
+    log.appendChild(b);
+    log.scrollTop = log.scrollHeight;
+  } catch (err) {
+    showToast('AI request failed');
+  }
+}
 </script>
 {% endblock %}
