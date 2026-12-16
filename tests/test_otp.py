@@ -1,0 +1,166 @@
+import sqlite3
+import time
+
+import pytest
+
+import otp_auth
+from app import create_app
+
+
+@pytest.fixture
+def client(tmp_path):
+    db_file = tmp_path / "test_otp.db"
+    app = create_app(
+        {
+            "TESTING": True,
+            "DATABASE": str(db_file),
+            "SECRET_KEY": "test-secret-key",
+        }
+    )
+    app.db_path = db_file
+    with app.test_client() as test_client:
+        test_client.app = app
+        yield test_client
+
+
+def _login_manager(client):
+    return client.post(
+        "/login/manager",
+        data={"username": "manager", "password": "manager123"},
+        follow_redirects=False,
+    )
+
+
+def test_gmail_otp_requires_smtp_config_and_assigned_email(client):
+    resp = client.post(
+        "/login/otp/request",
+        data={"expected_role": "customer", "email": "unknown@gmail.com"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 401
+    assert "not linked to any member account" in resp.get_data(as_text=True)
+
+
+def test_manager_links_gmail_and_saves_smtp_without_exposing_secret(client):
+    assert _login_manager(client).status_code == 302
+
+    smtp_resp = client.post(
+        "/manager/settings/gmail",
+        data={
+            "action": "save",
+            "gmail_sender_email": "kitchen.sender@gmail.com",
+            "gmail_app_password": "abcd efgh ijkl mnop",
+        },
+        follow_redirects=True,
+    )
+    assert smtp_resp.status_code == 200
+    html = smtp_resp.get_data(as_text=True)
+    assert "Configured (kitchen.sender@gmail.com)" in html
+    assert "abcdefghijklmnop" not in html
+    assert "abcd efgh" not in html
+
+    link_resp = client.post(
+        "/manager/users/email",
+        data={"username": "jeet", "email": "jeet.kundu@gmail.com"},
+        follow_redirects=True,
+    )
+    assert link_resp.status_code == 200
+    assert "Linked jeet.kundu@gmail.com" in link_resp.get_data(as_text=True)
+
+    # Duplicate email on another user is rejected
+    dup_resp = client.post(
+        "/manager/users/email",
+        data={"username": "partha", "email": "JEET.KUNDU@gmail.com"},
+        follow_redirects=True,
+    )
+    assert "already assigned to jeet" in dup_resp.get_data(as_text=True)
+
+
+def test_full_gmail_otp_login_role_isolation_attempts_and_reuse(client, monkeypatch):
+    sent_otps = []
+
+    def fake_send(sender, app_pass, recipient, otp_code, full_name, role):
+        sent_otps.append(
+            {
+                "sender": sender,
+                "recipient": recipient,
+                "otp": otp_code,
+                "full_name": full_name,
+                "role": role,
+            }
+        )
+
+    monkeypatch.setattr(otp_auth, "send_gmail_otp_email", fake_send)
+
+    assert _login_manager(client).status_code == 302
+    client.post(
+        "/manager/settings/gmail",
+        data={
+            "action": "save",
+            "gmail_sender_email": "kitchen@gmail.com",
+            "gmail_app_password": "abcd efgh ijkl mnop",
+        },
+    )
+    client.post("/manager/users/email", data={"username": "jeet", "email": "jeet@gmail.com"})
+    client.post("/manager/users/email", data={"username": "manager", "email": "mgr@gmail.com"})
+    client.post("/logout")
+
+    # Customer Gmail cannot request Manager OTP
+    cross_role = client.post(
+        "/login/otp/request",
+        data={"expected_role": "manager", "email": "jeet@gmail.com"},
+    )
+    assert cross_role.status_code == 403
+    assert len(sent_otps) == 0
+
+    # Customer requests OTP cleanly
+    req_resp = client.post(
+        "/login/otp/request",
+        data={"expected_role": "customer", "email": "jeet@gmail.com"},
+    )
+    assert req_resp.status_code == 200
+    assert len(sent_otps) == 1
+    otp_code = sent_otps[0]["otp"]
+    assert len(otp_code) == 6 and otp_code.isdigit()
+
+    # Wrong OTP fails
+    bad = client.post(
+        "/login/otp/verify",
+        data={"expected_role": "customer", "email": "jeet@gmail.com", "otp_code": "000000" if otp_code != "000000" else "999999"},
+    )
+    assert bad.status_code == 401
+
+    # Valid OTP logs in to Customer Dashboard
+    good = client.post(
+        "/login/otp/verify",
+        data={"expected_role": "customer", "email": "jeet@gmail.com", "otp_code": otp_code},
+        follow_redirects=False,
+    )
+    assert good.status_code == 302
+    assert good.headers["Location"].endswith("/customer/dashboard")
+    assert "Jeet Kundu" in client.get("/customer/dashboard").get_data(as_text=True)
+    client.post("/logout")
+
+    # Reusing same OTP fails
+    reuse = client.post(
+        "/login/otp/verify",
+        data={"expected_role": "customer", "email": "jeet@gmail.com", "otp_code": otp_code},
+    )
+    assert reuse.status_code == 401
+
+    # Expired OTP fails
+    client.post(
+        "/login/otp/request",
+        data={"expected_role": "manager", "email": "mgr@gmail.com"},
+    )
+    mgr_otp = sent_otps[-1]["otp"]
+    conn = sqlite3.connect(client.app.db_path)
+    conn.execute("UPDATE otp_codes SET expires_at = ?", (int(time.time()) - 10,))
+    conn.commit()
+    conn.close()
+    exp = client.post(
+        "/login/otp/verify",
+        data={"expected_role": "manager", "email": "mgr@gmail.com", "otp_code": mgr_otp},
+    )
+    assert exp.status_code == 401
+    assert "expired" in exp.get_data(as_text=True).lower()

@@ -12,9 +12,9 @@ A full-stack web application built with **Flask**, **SQLite**, **2-way Google Sh
   - **Auto-Sync (45s TTL) + Manual Sync:** Dashboards automatically pull fresh sheet changes when stale and support instant manual sync (`POST /manager/sync`).
   - **3-Tier Sync Driver:** Uses **Google Service Account** (`GOOGLE_SERVICE_ACCOUNT_JSON`, Google Sheets REST API v4) for full 24/7 cloud 2-way sync on Render/Railway, **`gsheets` CLI** for local OAuth 2-way sync, or **Public CSV fallback** when read-only.
   - **Formula-Safe Writes:** Pushes meal edits, confirmed customer orders, AI-logged meals, and new menu dishes back to exact cell coordinates in `Daily Meal Khata` and `Item Lists` without overwriting spreadsheet formulas (`Daily Total ₹`, `Monthly Khata`).
-- **Role-Based Access Control & Data Isolation ([app.py](app.py)):**
-  - Separate `Customer Login` and `Manager Login` portals backed by hashed passwords (`werkzeug.security`) in SQLite.
-  - Every protected route re-queries the authenticated user's stored role in SQLite on every request, strictly scoping customer views and AI context to the logged-in user.
+- **Role-Based Access Control & Gmail OTP Login ([app.py](app.py), [otp_auth.py](otp_auth.py)):**
+  - Separate `Customer Login` and `Manager Login` portals supporting both hashed passwords (`werkzeug.security`) and **6-digit Gmail OTP login** via Gmail SMTP (`smtp.gmail.com:465` + Google App Password).
+  - Assigned-members-only Gmail linking managed from the Manager Dashboard, with hashed OTP storage, 5-minute expiry, attempt throttling, and strict server-side SQLite role verification on every request.
 
 ## Local Setup
 

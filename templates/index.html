@@ -25,7 +25,7 @@
       </div>
 
       <p class="font-body text-base text-light-on-surface-variant max-w-prose">
-        Welcome to our family-run Bengali tiffin and monthly meal khata portal. Sign in with your assigned account to place daily meal orders or manage kitchen records.
+        Welcome to our family-run Bengali tiffin and monthly meal khata portal. Sign in with your password or Gmail OTP to place daily meal orders or manage kitchen records.
       </p>
 
       <!-- Two Equally Prominent Login Buttons -->
@@ -53,10 +53,29 @@
         </button>
       </div>
 
-      <div class="w-full max-w-xl">
+      <div id="auth-forms-container" class="w-full max-w-xl {% if not active_form %}is-hidden{% endif %}">
+        <div class="auth-method-tabs" role="tablist" aria-label="Sign-in method">
+          <button
+            type="button"
+            id="tab-password-login"
+            class="auth-tab {% if login_tab != 'otp' %}is-active{% endif %}"
+            data-auth-tab="password"
+          >
+            Password Login
+          </button>
+          <button
+            type="button"
+            id="tab-otp-login"
+            class="auth-tab {% if login_tab == 'otp' %}is-active{% endif %}"
+            data-auth-tab="otp"
+          >
+            Gmail OTP Login
+          </button>
+        </div>
+
         <form
           id="customer-login-form"
-          class="login-card {% if active_form != 'customer' %}is-hidden{% endif %}"
+          class="login-card {% if not (active_form == 'customer' and login_tab != 'otp') %}is-hidden{% endif %}"
           method="post"
           action="{{ url_for('customer_login') }}"
         >
@@ -100,7 +119,7 @@
 
         <form
           id="manager-login-form"
-          class="login-card {% if active_form != 'manager' %}is-hidden{% endif %}"
+          class="login-card {% if not (active_form == 'manager' and login_tab != 'otp') %}is-hidden{% endif %}"
           method="post"
           action="{{ url_for('manager_login') }}"
         >
@@ -135,10 +154,67 @@
             Demo Manager: <code>manager</code> / <code>manager123</code>
           </p>
         </form>
+
+        <!-- Gmail OTP Login Card (supports both Customer & Manager via expected_role) -->
+        <div id="otp-login-card" class="login-card {% if login_tab != 'otp' %}is-hidden{% endif %}">
+          <div class="login-card-header">
+            <h2>Gmail OTP Login</h2>
+            <span id="otp-role-badge" class="role-badge {{ 'role-manager' if active_form == 'manager' else 'role-customer' }}">
+              {{ 'Manager' if active_form == 'manager' else 'Customer' }}
+            </span>
+          </div>
+
+          <form method="post" action="{{ url_for('login_otp_request') }}" class="otp-step-form">
+            <input type="hidden" id="otp-req-role" name="expected_role" value="{{ active_form if active_form in ('customer', 'manager') else 'customer' }}">
+            <div class="form-group">
+              <label for="otp-email-input">Registered Gmail Address</label>
+              <div class="chat-form">
+                <input
+                  id="otp-email-input"
+                  name="email"
+                  type="email"
+                  value="{{ otp_email }}"
+                  placeholder="yourname@gmail.com"
+                  required
+                >
+                <button type="submit" class="btn btn-secondary btn-sm">Send OTP</button>
+              </div>
+            </div>
+          </form>
+
+          <form method="post" action="{{ url_for('login_otp_verify') }}" class="otp-step-form {% if not otp_sent %}otp-verify-subtle{% endif %}">
+            <input type="hidden" id="otp-verify-role" name="expected_role" value="{{ active_form if active_form in ('customer', 'manager') else 'customer' }}">
+            <input type="hidden" id="otp-verify-email" name="email" value="{{ otp_email }}">
+            <div class="form-group">
+              <label for="otp-code-input">6-Digit OTP Code</label>
+              <div class="chat-form">
+                <input
+                  id="otp-code-input"
+                  name="otp_code"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  pattern="\d{6}"
+                  placeholder="Enter 6-digit code"
+                  required
+                >
+                <button type="submit" class="btn btn-primary btn-sm">Verify &amp; Login</button>
+              </div>
+            </div>
+          </form>
+
+          <p class="demo-hint">
+            {% if gmail_otp_ready %}
+              Gmail OTP is active. Only Gmail IDs linked by the kitchen manager can sign in.
+            {% else %}
+              Gmail SMTP is not configured yet — Manager can set Sender Gmail &amp; App Password in Manager Dashboard.
+            {% endif %}
+          </p>
+        </div>
       </div>
 
       <p class="font-body text-xs text-light-on-surface-variant">
-        Members-only kitchen access. Contact the kitchen manager for account credentials.
+        Members-only kitchen access. Contact the kitchen manager for account credentials or Gmail linking.
       </p>
     </div>
   </section>
@@ -207,39 +283,92 @@
 
 <script>
   (function () {
+    const container = document.getElementById("auth-forms-container");
     const customerBtn = document.getElementById("btn-customer-login");
     const managerBtn = document.getElementById("btn-manager-login");
     const customerForm = document.getElementById("customer-login-form");
     const managerForm = document.getElementById("manager-login-form");
+    const otpCard = document.getElementById("otp-login-card");
+    const tabPassword = document.getElementById("tab-password-login");
+    const tabOtp = document.getElementById("tab-otp-login");
+    const otpBadge = document.getElementById("otp-role-badge");
+    const otpReqRole = document.getElementById("otp-req-role");
+    const otpVerifyRole = document.getElementById("otp-verify-role");
+    const otpEmailInput = document.getElementById("otp-email-input");
+    const otpVerifyEmail = document.getElementById("otp-verify-email");
     const quickChips = document.querySelectorAll(".quick-user-chip");
 
-    function showForm(role) {
-      const showCustomer = role === "customer";
-      customerForm.classList.toggle("is-hidden", !showCustomer);
-      managerForm.classList.toggle("is-hidden", showCustomer);
+    let currentRole = "{{ active_form if active_form in ('customer', 'manager') else 'customer' }}";
+    let currentTab = "{{ login_tab if login_tab == 'otp' else 'password' }}";
+
+    function syncVisibility() {
+      const showCustomer = currentRole === "customer";
+      if (container) container.classList.remove("is-hidden");
 
       customerBtn.classList.toggle("is-active", showCustomer);
       managerBtn.classList.toggle("is-active", !showCustomer);
       customerBtn.setAttribute("aria-expanded", String(showCustomer));
       managerBtn.setAttribute("aria-expanded", String(!showCustomer));
 
-      const targetInput = showCustomer
-        ? document.getElementById("customer-username")
-        : document.getElementById("manager-username");
-      if (targetInput) targetInput.focus();
+      tabPassword.classList.toggle("is-active", currentTab === "password");
+      tabOtp.classList.toggle("is-active", currentTab === "otp");
+
+      customerForm.classList.toggle("is-hidden", !(currentTab === "password" && showCustomer));
+      managerForm.classList.toggle("is-hidden", !(currentTab === "password" && !showCustomer));
+      otpCard.classList.toggle("is-hidden", currentTab !== "otp");
+
+      if (otpReqRole) otpReqRole.value = currentRole;
+      if (otpVerifyRole) otpVerifyRole.value = currentRole;
+      if (otpBadge) {
+        otpBadge.textContent = showCustomer ? "Customer" : "Manager";
+        otpBadge.className = "role-badge " + (showCustomer ? "role-customer" : "role-manager");
+      }
     }
 
     customerBtn.addEventListener("click", function () {
-      showForm("customer");
+      currentRole = "customer";
+      syncVisibility();
+      if (currentTab === "password") {
+        const el = document.getElementById("customer-username");
+        if (el) el.focus();
+      } else if (otpEmailInput) {
+        otpEmailInput.focus();
+      }
     });
 
     managerBtn.addEventListener("click", function () {
-      showForm("manager");
+      currentRole = "manager";
+      syncVisibility();
+      if (currentTab === "password") {
+        const el = document.getElementById("manager-username");
+        if (el) el.focus();
+      } else if (otpEmailInput) {
+        otpEmailInput.focus();
+      }
     });
+
+    tabPassword.addEventListener("click", function () {
+      currentTab = "password";
+      syncVisibility();
+    });
+
+    tabOtp.addEventListener("click", function () {
+      currentTab = "otp";
+      syncVisibility();
+      if (otpEmailInput) otpEmailInput.focus();
+    });
+
+    if (otpEmailInput && otpVerifyEmail) {
+      otpEmailInput.addEventListener("input", function () {
+        otpVerifyEmail.value = otpEmailInput.value.trim();
+      });
+    }
 
     quickChips.forEach(function (chip) {
       chip.addEventListener("click", function () {
-        showForm("customer");
+        currentRole = "customer";
+        currentTab = "password";
+        syncVisibility();
         const uname = chip.getAttribute("data-user") || "";
         const uInput = document.getElementById("customer-username");
         const pInput = document.getElementById("customer-password");

@@ -318,7 +318,7 @@
 
   <article class="dash-card">
     <div class="dash-card-head">
-      <h2>Customers</h2>
+      <h2>Customers &amp; Gmail Links</h2>
       <span class="pill">{{ customers|length }} Members</span>
     </div>
     <ul class="compact-list">
@@ -326,7 +326,7 @@
         <li>
           <span>
             <strong>{{ m['name'] }}</strong>
-            {% for acct in customer_accounts %}{% if acct['full_name'] == m['name'] %}(<code>{{ acct['username'] }}</code>){% endif %}{% endfor %}
+            {% for acct in customer_accounts %}{% if acct['full_name'] == m['name'] %}(<code>{{ acct['username'] }}</code>{% if acct['email'] %} · <span class="muted">{{ acct['email'] }}</span>{% endif %}){% endif %}{% endfor %}
           </span>
           <span>
             <strong>₹{{ "%.2f"|format(m['billed']) }}</strong>
@@ -335,6 +335,26 @@
         </li>
       {% endfor %}
     </ul>
+    <form method="post" action="{{ url_for('manager_update_user_email') }}" class="meal-entry-form gemini-key-form">
+      <div class="meal-form-grid">
+        <div class="form-group">
+          <label for="link-username">Account</label>
+          <select id="link-username" name="username" required>
+            <option value="{{ user['username'] }}">{{ user['full_name'] }} (Manager{% if manager_email %} · {{ manager_email }}{% endif %})</option>
+            {% for acct in customer_accounts %}
+              <option value="{{ acct['username'] }}">{{ acct['full_name'] }} ({{ acct['username'] }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="link-email">Gmail Address</label>
+          <input id="link-email" name="email" type="email" placeholder="member@gmail.com">
+        </div>
+        <div class="form-group">
+          <button type="submit" class="btn btn-secondary btn-block btn-sm">Link Gmail</button>
+        </div>
+      </div>
+    </form>
   </article>
 
   <article class="dash-card">
@@ -403,6 +423,30 @@
         <button type="submit" name="action" value="save" class="btn btn-secondary btn-sm">Save Key</button>
         <button type="submit" name="action" value="test" formnovalidate class="btn btn-outline btn-sm">Test Connection</button>
         <button type="submit" name="action" value="clear" formnovalidate class="btn btn-outline btn-sm">Clear Saved Key</button>
+      </div>
+    </form>
+  </article>
+
+  <article class="dash-card">
+    <div class="dash-card-head">
+      <h2>Gmail OTP Login (SMTP)</h2>
+      <span class="pill">{{ 'Active' if gmail_otp_enabled else 'Not Configured' }}</span>
+    </div>
+    <p class="dash-copy">Status: <strong>{{ gmail_status }}</strong></p>
+    <p class="muted small-text">Use a 16-char Google App Password (from Google Account → Security → App Passwords).</p>
+    <form method="post" action="{{ url_for('manager_save_gmail_smtp') }}" class="gemini-key-form">
+      <div class="form-group">
+        <label for="gmail-sender-email">Sender Gmail</label>
+        <input id="gmail-sender-email" name="gmail_sender_email" type="email" value="{{ gmail_sender }}" placeholder="yourkitchen@gmail.com">
+      </div>
+      <div class="form-group">
+        <label for="gmail-app-password">Gmail App Password</label>
+        <input id="gmail-app-password" name="gmail_app_password" type="password" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off">
+      </div>
+      <div class="header-actions">
+        <button type="submit" name="action" value="save" class="btn btn-secondary btn-sm">Save SMTP</button>
+        <button type="submit" name="action" value="test" formnovalidate class="btn btn-outline btn-sm">Send Test OTP</button>
+        <button type="submit" name="action" value="clear" formnovalidate class="btn btn-outline btn-sm">Clear SMTP</button>
       </div>
     </form>
   </article>

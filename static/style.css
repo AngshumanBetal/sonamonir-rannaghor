@@ -1078,3 +1078,40 @@ h2 {
     grid-template-columns: 1fr;
   }
 }
+
+
+.auth-method-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  background: var(--surface-low);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.3rem;
+  margin-bottom: 0.75rem;
+}
+
+.auth-tab {
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.86rem;
+  padding: 0.48rem 0.75rem;
+  cursor: pointer;
+}
+
+.auth-tab.is-active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 1px 4px rgba(1, 45, 29, 0.12);
+}
+
+.otp-step-form {
+  margin-bottom: 0.5rem;
+}
+
+.otp-verify-subtle {
+  opacity: 0.88;
+}

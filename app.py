@@ -29,6 +29,15 @@ from assistant import (
     is_gemini_configured,
     test_gemini_connection,
 )
+from otp_auth import (
+    create_and_send_otp,
+    get_gmail_smtp_config,
+    is_gmail_otp_configured,
+    is_valid_email,
+    normalize_email,
+    send_gmail_otp_email,
+    verify_user_otp,
+)
 from sheets_sync import (
     DEFAULT_SPREADSHEET_ID,
     SHEET_URL_TEMPLATE,
@@ -120,7 +129,35 @@ def create_app(test_config=None):
                     full_name TEXT NOT NULL,
                     password_hash TEXT NOT NULL,
                     role TEXT NOT NULL CHECK(role IN ('customer', 'manager')),
+                    email TEXT DEFAULT '',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            user_cols = {
+                row["name"]
+                for row in db.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "email" not in user_cols:
+                db.execute("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''")
+            db.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_nonempty
+                ON users(lower(email)) WHERE email IS NOT NULL AND email != ''
+                """
+            )
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS otp_codes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    email TEXT NOT NULL,
+                    expected_role TEXT NOT NULL CHECK(expected_role IN ('customer', 'manager')),
+                    otp_hash TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    used INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
                 )
                 """
             )
@@ -365,7 +402,13 @@ def create_app(test_config=None):
             "grand_total": grand_total,
         }
 
-    def render_login_page(active_form=None, status_code=200):
+    def render_login_page(
+        active_form=None,
+        status_code=200,
+        login_tab="password",
+        otp_email="",
+        otp_sent=False,
+    ):
         db = get_db()
         menu_items = [
             {
@@ -374,7 +417,15 @@ def create_app(test_config=None):
             }
             for row in db.execute("SELECT name FROM menu_items ORDER BY id").fetchall()
         ]
-        resp = render_template("index.html", active_form=active_form, menu_preview=menu_items)
+        resp = render_template(
+            "index.html",
+            active_form=active_form,
+            login_tab=login_tab,
+            otp_email=otp_email,
+            otp_sent=otp_sent,
+            gmail_otp_ready=is_gmail_otp_configured(db),
+            menu_preview=menu_items,
+        )
         return (resp, status_code) if status_code != 200 else resp
 
     @app.route("/")
@@ -438,6 +489,113 @@ def create_app(test_config=None):
     @app.route("/login/manager", methods=["GET", "POST"])
     def manager_login():
         return handle_role_login("manager")
+
+    @app.route("/login/otp/request", methods=["POST"])
+    def login_otp_request():
+        expected_role = (request.form.get("expected_role") or "").strip().lower()
+        email = normalize_email(request.form.get("email"))
+        if expected_role not in ("customer", "manager"):
+            flash("Invalid portal selection.", "error")
+            return render_login_page(active_form="customer", status_code=400, login_tab="otp")
+
+        if not is_valid_email(email):
+            flash("Please enter a valid Gmail address.", "error")
+            return render_login_page(
+                active_form=expected_role, status_code=400, login_tab="otp", otp_email=email
+            )
+
+        db = get_db()
+        account = db.execute(
+            "SELECT id, username, full_name, email, role FROM users WHERE lower(email) = lower(?)",
+            (email,),
+        ).fetchone()
+
+        if account is None:
+            flash(
+                "This Gmail is not linked to any member account. Ask the kitchen manager to link your Gmail.",
+                "error",
+            )
+            return render_login_page(
+                active_form=expected_role, status_code=401, login_tab="otp", otp_email=email
+            )
+
+        if account["role"] != expected_role:
+            flash(
+                f"Access denied: this account is not registered as a {expected_role}.",
+                "error",
+            )
+            return render_login_page(
+                active_form=expected_role, status_code=403, login_tab="otp", otp_email=email
+            )
+
+        ok, msg = create_and_send_otp(
+            db,
+            account,
+            expected_role,
+            enforce_cooldown=not bool(app.config.get("TESTING")),
+        )
+        if not ok:
+            flash(msg, "error")
+            return render_login_page(
+                active_form=expected_role, status_code=400, login_tab="otp", otp_email=email
+            )
+
+        flash(msg, "success")
+        return render_login_page(
+            active_form=expected_role,
+            login_tab="otp",
+            otp_email=email,
+            otp_sent=True,
+        )
+
+    @app.route("/login/otp/verify", methods=["POST"])
+    def login_otp_verify():
+        expected_role = (request.form.get("expected_role") or "").strip().lower()
+        email = normalize_email(request.form.get("email"))
+        otp_code = (request.form.get("otp_code") or "").strip()
+
+        if expected_role not in ("customer", "manager"):
+            flash("Invalid portal selection.", "error")
+            return render_login_page(active_form="customer", status_code=400, login_tab="otp")
+
+        if not is_valid_email(email):
+            flash("Please enter your Gmail address.", "error")
+            return render_login_page(
+                active_form=expected_role, status_code=400, login_tab="otp", otp_email=email
+            )
+
+        db = get_db()
+        account = db.execute(
+            "SELECT id, username, full_name, email, role FROM users WHERE lower(email) = lower(?)",
+            (email,),
+        ).fetchone()
+        if account is None or account["role"] != expected_role:
+            flash(
+                f"Access denied: no {expected_role} account matches this Gmail.",
+                "error",
+            )
+            return render_login_page(
+                active_form=expected_role, status_code=403, login_tab="otp", otp_email=email
+            )
+
+        ok, msg = verify_user_otp(db, account, expected_role, otp_code)
+        if not ok:
+            flash(msg, "error")
+            return render_login_page(
+                active_form=expected_role,
+                status_code=401,
+                login_tab="otp",
+                otp_email=email,
+                otp_sent=True,
+            )
+
+        session.clear()
+        session["user_id"] = account["id"]
+        session["role"] = account["role"]
+        flash(f"Welcome back, {account['full_name']}!", "success")
+        if account["role"] == "manager":
+            return redirect(url_for("manager_dashboard"))
+        return redirect(url_for("customer_dashboard"))
 
     @app.route("/logout", methods=["POST"])
     def logout():
@@ -676,6 +834,17 @@ def create_app(test_config=None):
         sync_meta = get_sync_meta(db)
         sync_driver_code, sync_driver_label = get_sync_driver_info()
         saved_key = sync_meta.pop("gemini_api_key", "")
+        sync_meta.pop("gmail_app_password", None)
+        sync_meta.pop("gmail_sender_email", None)
+        gmail_sender, _gmail_pass, gmail_source = get_gmail_smtp_config(db)
+        gmail_otp_enabled = is_gmail_otp_configured(db)
+        if gmail_source == "environment":
+            gmail_status = f"Configured via Env ({gmail_sender})"
+        elif gmail_source == "saved":
+            gmail_status = f"Configured ({gmail_sender})"
+        else:
+            gmail_status = "Not configured"
+
         if (os.environ.get("GEMINI_API_KEY") or "").strip():
             gemini_status = "Configured via Environment"
         elif saved_key:
@@ -693,8 +862,12 @@ def create_app(test_config=None):
             for row in db.execute("SELECT name FROM menu_items ORDER BY id").fetchall()
         ]
         customer_accounts = db.execute(
-            "SELECT username, full_name FROM users WHERE role = 'customer' ORDER BY id"
+            "SELECT username, full_name, email FROM users WHERE role = 'customer' ORDER BY id"
         ).fetchall()
+        manager_email = (
+            db.execute("SELECT email FROM users WHERE id = ?", (manager["id"],)).fetchone()["email"]
+            or ""
+        )
         order_rows = db.execute(
             """
             SELECT id, customer_name, order_date, slot, item_name, quantity, notes, status
@@ -789,10 +962,14 @@ def create_app(test_config=None):
         return render_template(
             "manager_dashboard.html",
             user=manager,
+            manager_email=manager_email,
             sync_meta=sync_meta,
             sync_driver_code=sync_driver_code,
             sync_driver_label=sync_driver_label,
             gemini_status=gemini_status,
+            gmail_otp_enabled=gmail_otp_enabled,
+            gmail_status=gmail_status,
+            gmail_sender=gmail_sender,
             customers=customers,
             months=months,
             selected_month=month_filter,
@@ -839,6 +1016,92 @@ def create_app(test_config=None):
         )
         db.commit()
         flash("Gemini API key saved! Customer AI Assistant & Kitchen Copilot now use Gemini AI.", "success")
+        return redirect(url_for("manager_dashboard"))
+
+    @app.route("/manager/settings/gmail", methods=["POST"])
+    @role_required("manager")
+    def manager_save_gmail_smtp():
+        action = (request.form.get("action") or "save").strip().lower()
+        db = get_db()
+
+        if action == "clear":
+            db.execute(
+                "DELETE FROM sync_metadata WHERE key IN ('gmail_sender_email', 'gmail_app_password')"
+            )
+            db.commit()
+            flash("Saved Gmail SMTP credentials cleared.", "success")
+            return redirect(url_for("manager_dashboard"))
+
+        if action == "test":
+            sender, app_pass, _ = get_gmail_smtp_config(db)
+            if not sender or not app_pass:
+                flash("Please save Sender Gmail & App Password first.", "error")
+                return redirect(url_for("manager_dashboard"))
+            test_to = normalize_email(request.form.get("test_recipient")) or sender
+            if not is_valid_email(test_to):
+                flash("Please enter a valid recipient email for testing.", "error")
+                return redirect(url_for("manager_dashboard"))
+            try:
+                send_gmail_otp_email(sender, app_pass, test_to, "123456", g.current_user["full_name"], "manager")
+                flash(f"Test OTP email sent to {test_to} via {sender}!", "success")
+            except Exception as exc:
+                flash(f"Gmail SMTP test failed: {exc}", "error")
+            return redirect(url_for("manager_dashboard"))
+
+        sender_email = normalize_email(request.form.get("gmail_sender_email"))
+        app_password = (request.form.get("gmail_app_password") or "").strip().replace(" ", "")
+        if not is_valid_email(sender_email) or not app_password:
+            flash("Please provide both a valid Sender Gmail and a 16-character Google App Password.", "error")
+            return redirect(url_for("manager_dashboard"))
+
+        for key, value in (
+            ("gmail_sender_email", sender_email),
+            ("gmail_app_password", app_password),
+        ):
+            db.execute(
+                """
+                INSERT INTO sync_metadata (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, value),
+            )
+        db.commit()
+        flash(f"Gmail OTP SMTP saved for {sender_email}!", "success")
+        return redirect(url_for("manager_dashboard"))
+
+    @app.route("/manager/users/email", methods=["POST"])
+    @role_required("manager")
+    def manager_update_user_email():
+        username = (request.form.get("username") or "").strip()
+        email = normalize_email(request.form.get("email"))
+        if not username:
+            flash("Invalid account selected.", "error")
+            return redirect(url_for("manager_dashboard"))
+        if email and not is_valid_email(email):
+            flash("Please enter a valid Gmail address (or leave empty to unlink).", "error")
+            return redirect(url_for("manager_dashboard"))
+
+        db = get_db()
+        target = db.execute("SELECT id, full_name FROM users WHERE username = ?", (username,)).fetchone()
+        if target is None:
+            flash("User account not found.", "error")
+            return redirect(url_for("manager_dashboard"))
+
+        if email:
+            conflict = db.execute(
+                "SELECT username FROM users WHERE lower(email) = lower(?) AND username != ?",
+                (email, username),
+            ).fetchone()
+            if conflict is not None:
+                flash(f"Gmail '{email}' is already assigned to {conflict['username']}.", "error")
+                return redirect(url_for("manager_dashboard"))
+
+        db.execute("UPDATE users SET email = ? WHERE username = ?", (email, username))
+        db.commit()
+        if email:
+            flash(f"Linked {email} to {target['full_name']} ({username}) for Gmail OTP login.", "success")
+        else:
+            flash(f"Removed linked Gmail from {target['full_name']} ({username}).", "success")
         return redirect(url_for("manager_dashboard"))
 
     @app.route("/manager/payments/save", methods=["POST"])
