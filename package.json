@@ -1,0 +1,31 @@
+{
+  "name": "sonamonir-rannaghor",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sonamonir Rannaghor (সোনামণির রান্নাঘর) — Node.js + React.js Meal Management & Billing SaaS Platform",
+  "scripts": {
+    "dev": "concurrently -n api,web -c green,yellow \"node --watch server/index.js\" \"npm --prefix client run dev\"",
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "node server/index.js",
+    "test": "node --test server/tests/*.test.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^5.1.0",
+    "express-session": "^1.18.1",
+    "multer": "^2.0.0",
+    "nodemailer": "^6.10.1",
+    "pdfkit": "^0.16.0",
+    "pg": "^8.14.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

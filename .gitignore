@@ -9,3 +9,9 @@ __pycache__/
 .env.*
 backups/
 static/uploads/
+node_modules/
+client/dist/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm

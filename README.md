@@ -1,6 +1,40 @@
 # Sonamonir Rannaghor — সোনামণির রান্নাঘর
 
-A production-ready Bengali home-cooked tiffin & meal management SaaS platform built with **Python Flask**, **SQLite / PostgreSQL**, **2-Way Google Sheets Sync**, **Google Gemini AI**, **Gmail OTP & Google OAuth 2.0**, and **Progressive Web App (PWA)** support.
+A production-ready Bengali home-cooked tiffin & meal management SaaS platform built with **Node.js (Express 5)**, **React.js (Vite + React Router)**, **SQLite (`node:sqlite`) / PostgreSQL (`pg`)**, **2-Way Google Sheets Sync**, **Google Gemini AI**, **Gmail OTP & Google OAuth 2.0**, and **Progressive Web App (PWA)** support.
+
+> The original Python/Flask implementation remains untouched in the repo root as a rollback reference.
+
+## Running the Migrated Node.js + React.js App
+
+Requirements: **Node.js >= 22.5** (tested on Node `v25.8.2`).
+
+```powershell
+# Install backend and frontend dependencies
+npm install
+npm --prefix client install
+
+# Build React frontend (outputs to client/dist)
+npm run build
+
+# Run production server (serves API + built React SPA on http://127.0.0.1:5000)
+npm start
+
+# Development mode (Node watch API on :5000 + Vite HMR on :5173)
+npm run dev
+
+# Run automated backend migration & regression tests (uses a temp DB copy)
+npm test
+```
+
+### Architecture Overview
+
+- **`server/`**: Express 5 REST API, DB-backed sessions (`app_sessions`), Werkzeug-compatible `scrypt` & `pbkdf2` password verification, CSRF (`X-CSRF-Token`), Unicode/Bengali PDF invoices & receipts (`pdfkit`), CSV/XLSX exports (`exceljs`), UPI QR generation (`qrcode`), Gmail SMTP (`nodemailer`), Google OAuth 2.0, non-blocking 2-way Google Sheets sync, and Gemini AI + Smart Mode assistant.
+- **`client/`**: React 19 + Vite + React Router SPA with sticky collapsible sidebar, theme-aware Chart.js analytics, EN/BN i18n dictionary, accessible controls, paginated tables, AJAX filtering (no full reloads), category-to-slot auto-sync on ordering, payment method clarity, and floating AI assistant with overlap avoidance.
+- **`sonamonir_rannaghor.db`**: Existing SQLite data preserved intact. Migration v3 automatically backed up the database before relaxing the legacy `meal_orders` status CHECK constraint.
+
+---
+
+## Legacy Flask Setup (Rollback Reference)
 
 ## Core Capabilities
 
