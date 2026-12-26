@@ -9,7 +9,7 @@ import { hashPassword, verifyPassword } from '../utils/password.js';
 const router = express.Router();
 
 function clientIp(req) {
-  return String(req.headers['x-forwarded-for'] || req.ip || 'local').split(',')[0].trim();
+  return String(req.ip || 'local');
 }
 
 function checkRateLimit(req, bucket, limit, windowS) {
@@ -151,6 +151,7 @@ router.post('/api/auth/login/manager', (req, res, next) => handleRoleLogin(req, 
 
 router.post('/api/auth/register', async (req, res, next) => {
   try {
+    if (req.app.locals.config.isProd) return res.status(403).json({ error: 'Please ask the manager to create your customer account.' });
     const wait = checkRateLimit(req, 'register', 8, 600);
     if (wait) return res.status(429).json({ error: `Too many registration attempts. Try again in ${wait}s.` });
 

@@ -32,29 +32,29 @@ def test_manager_sees_seeded_daily_khata_and_month_filter(client):
     resp = client.get("/manager/dashboard")
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert "Copy of Sonamonir Rannaghor" in html
-    assert "5049.00" in html
-    assert "Jeet Kundu" in html
+    assert "Synthetic Sonamonir Rannaghor Demo" in html
+    assert "1050.00" in html
+    assert "DemoAlpha Customer" in html
     assert "ডিম ভাত" in html
 
     dec_resp = client.get("/manager/dashboard?month=2026-12")
     assert dec_resp.status_code == 200
     dec_html = dec_resp.get_data(as_text=True)
-    assert "2113.00" in dec_html
+    assert "525.00" in dec_html
     assert "11-Dec-2026" in dec_html
     assert "10-Oct-2026" not in dec_html
 
 
 def test_customer_sees_only_own_daily_meals_and_cannot_access_manager_actions(client):
-    assert _login(client, "jeet", "jeet123", "customer").status_code == 302
+    assert _login(client, "demoalpha", "demoalpha123", "customer").status_code == 302
 
     resp = client.get("/customer/dashboard")
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert "Jeet Kundu" in html
-    assert "1376.00" in html
-    assert "Partha Das" not in html
-    assert "Hemanta Mukherjee" not in html
+    assert "DemoAlpha Customer" in html
+    assert "210.00" in html
+    assert "DemoBeta Customer" not in html
+    assert "DemoDelta Customer" not in html
 
     assert client.post("/manager/sync").status_code == 403
     assert (
@@ -62,7 +62,7 @@ def test_customer_sees_only_own_daily_meals_and_cannot_access_manager_actions(cl
             "/manager/meals/save",
             data={
                 "meal_date": "2026-12-15",
-                "customer_name": "Jeet Kundu",
+                "customer_name": "DemoAlpha Customer",
                 "slot": "noon",
                 "amount": "50",
                 "item_name": "সবজি ভাত",
@@ -79,7 +79,7 @@ def test_manager_can_save_and_clear_daily_meal(client):
         "/manager/meals/save",
         data={
             "meal_date": "2026-12-15",
-            "customer_name": "Jeet Kundu",
+            "customer_name": "DemoAlpha Customer",
             "slot": "noon",
             "amount": "85",
             "item_name": "মাছ ভাত",
@@ -91,13 +91,13 @@ def test_manager_can_save_and_clear_daily_meal(client):
     html = save_resp.get_data(as_text=True)
     assert "15-Dec-2026" in html
     assert "মাছ ভাত" in html
-    assert "2198.00" in html
+    assert "610.00" in html
 
     clear_resp = client.post(
         "/manager/meals/save",
         data={
             "meal_date": "2026-12-15",
-            "customer_name": "Jeet Kundu",
+            "customer_name": "DemoAlpha Customer",
             "slot": "noon",
             "amount": "0",
             "item_name": "",
@@ -106,18 +106,18 @@ def test_manager_can_save_and_clear_daily_meal(client):
         follow_redirects=True,
     )
     assert clear_resp.status_code == 200
-    assert "2113.00" in clear_resp.get_data(as_text=True)
+    assert "525.00" in clear_resp.get_data(as_text=True)
 
 
 def test_manager_sync_endpoint_updates_database(client, monkeypatch):
     def fake_fetch(db, spreadsheet_id):
         return {
-            "customers": ["Jeet Kundu"],
-            "active_days": 29,
-            "entry_count": 109,
+            "customers": ["DemoAlpha Customer"],
+            "active_days": 4,
+            "entry_count": 20,
             "menu_items_count": 6,
             "last_synced_at": "2026-12-15 09:30 UTC",
-            "sheet_title": "Copy of Sonamonir Rannaghor",
+            "sheet_title": "Synthetic Sonamonir Rannaghor Demo",
         }
 
     monkeypatch.setattr(app_module, "fetch_and_sync_from_gsheets", fake_fetch)
@@ -126,11 +126,11 @@ def test_manager_sync_endpoint_updates_database(client, monkeypatch):
     resp = client.post("/manager/sync", follow_redirects=True)
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert "Synced 109 meal entries across 29 active days" in html
+    assert "Synced 20 meal entries across 4 active days" in html
 
 
 def test_customer_dashboard_has_four_sections_and_food_ordering_flow(client):
-    assert _login(client, "jeet", "jeet123", "customer").status_code == 302
+    assert _login(client, "demoalpha", "demoalpha123", "customer").status_code == 302
 
     dash = client.get("/customer/dashboard")
     assert dash.status_code == 200
@@ -143,7 +143,7 @@ def test_customer_dashboard_has_four_sections_and_food_ordering_flow(client):
     ):
         assert heading in html
 
-    # Place a food order as Jeet
+    # Place a food order as Demoalpha
     place_resp = client.post(
         "/customer/orders",
         data={
@@ -160,9 +160,9 @@ def test_customer_dashboard_has_four_sections_and_food_ordering_flow(client):
     assert "রুটি মাংস" in place_html
     assert "Pending" in place_html
 
-    # Another customer cannot cancel Jeet's order
+    # Another customer cannot cancel Demoalpha's order
     client.post("/logout")
-    assert _login(client, "partha", "partha123", "customer").status_code == 302
+    assert _login(client, "demobeta", "demobeta123", "customer").status_code == 302
     bad_cancel = client.post("/customer/orders/1/cancel", follow_redirects=True)
     assert "Order could not be cancelled." in bad_cancel.get_data(as_text=True)
 
@@ -182,12 +182,12 @@ def test_customer_dashboard_has_four_sections_and_food_ordering_flow(client):
 
 
 def test_customer_ai_assistant_answers_and_places_quick_order(client):
-    assert _login(client, "jeet", "jeet123", "customer").status_code == 302
+    assert _login(client, "demoalpha", "demoalpha123", "customer").status_code == 302
 
     bill_resp = client.post("/api/customer/assistant", json={"message": "Dec bill koto?"})
     assert bill_resp.status_code == 200
     bill_data = bill_resp.get_json()
-    assert "640.00" in bill_data["reply"]
+    assert "105.00" in bill_data["reply"]
     assert bill_data["order_created"] is False
 
     menu_resp = client.post("/api/customer/assistant", json={"message": "Show menu items"})
@@ -220,7 +220,7 @@ def test_healthz_and_floating_assistant_visibility(client):
     assert pub.status_code == 200
     pub_reply = pub.get_json()["reply"]
     assert "ডিম ভাত" in pub_reply
-    assert "Jeet Kundu" not in pub_reply
+    assert "DemoAlpha Customer" not in pub_reply
 
     # Manager dashboard does not show customer floating assistant and /api/assistant returns 403
     assert _login(client, "manager", "manager123", "manager").status_code == 302
@@ -239,7 +239,7 @@ def test_gemini_mode_indicator_and_reply(client, monkeypatch):
         lambda msg, ctx, **kwargs: f"Gemini says hi {ctx['full_name']}!",
     )
 
-    assert _login(client, "jeet", "jeet123", "customer").status_code == 302
+    assert _login(client, "demoalpha", "demoalpha123", "customer").status_code == 302
     dash = client.get("/customer/dashboard")
     assert "Gemini AI" in dash.get_data(as_text=True)
 
@@ -247,7 +247,7 @@ def test_gemini_mode_indicator_and_reply(client, monkeypatch):
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["mode"] == "gemini"
-    assert "Jeet Kundu" in data["reply"]
+    assert "DemoAlpha Customer" in data["reply"]
 
 
 def test_public_how_to_order_and_question_does_not_auto_order(client):
@@ -255,7 +255,7 @@ def test_public_how_to_order_and_question_does_not_auto_order(client):
     assert how_resp.status_code == 200
     assert "Customer Login" in how_resp.get_json()["reply"]
 
-    assert _login(client, "jeet", "jeet123", "customer").status_code == 302
+    assert _login(client, "demoalpha", "demoalpha123", "customer").status_code == 302
     q_resp = client.post("/api/assistant", json={"message": "Can I order ডিম ভাত?"})
     assert q_resp.status_code == 200
     assert q_resp.get_json()["order_created"] is False
@@ -288,7 +288,7 @@ def test_manager_can_save_and_clear_gemini_key_and_gemini_payload(client, monkey
     assert "AIzaSecretTestKey9876" not in html
 
     client.post("/logout")
-    assert _login(client, "jeet", "jeet123", "customer").status_code == 302
+    assert _login(client, "demoalpha", "demoalpha123", "customer").status_code == 302
     chat_resp = client.post(
         "/api/assistant",
         json={
@@ -344,8 +344,8 @@ def test_push_meal_entry_to_gsheet_writes_exact_cells(tmp_path, monkeypatch):
     ok, msg = sheets_sync.push_meal_entry_to_gsheet(
         conn,
         sheets_sync.DEFAULT_SPREADSHEET_ID,
-        "2026-12-15",
-        "Jeet Kundu",
+        "2026-12-11",
+        "DemoAlpha Customer",
         "noon",
         60.0,
         "ডিম ভাত",
@@ -354,10 +354,10 @@ def test_push_meal_entry_to_gsheet_writes_exact_cells(tmp_path, monkeypatch):
 
     assert ok is True
     assert msg == "Google Sheet updated"
-    # 15-Dec-2026 is row 70; Jeet Kundu Noon ₹ is col F, Noon Item is col AA
+    # The synthetic 11-Dec row is row 7; DemoAlpha noon amount F, item V.
     assert recorded["ops"] == [
-        {"op": "write", "range": "'Daily Meal Khata'!F70", "data": [[60]]},
-        {"op": "write", "range": "'Daily Meal Khata'!AA70", "data": [["ডিম ভাত"]]},
+        {"op": "write", "range": "'Daily Meal Khata'!F7", "data": [[60]]},
+        {"op": "write", "range": "'Daily Meal Khata'!V7", "data": [["ডিম ভাত"]]},
     ]
 
 
@@ -379,7 +379,7 @@ def test_manager_save_and_confirm_trigger_sheet_push_when_enabled(tmp_path, monk
         }
     )
     with app.test_client() as test_client:
-        assert _login(test_client, "jeet", "jeet123", "customer").status_code == 302
+        assert _login(test_client, "demoalpha", "demoalpha123", "customer").status_code == 302
         test_client.post(
             "/customer/orders",
             data={
@@ -396,7 +396,7 @@ def test_manager_save_and_confirm_trigger_sheet_push_when_enabled(tmp_path, monk
             "/manager/meals/save",
             data={
                 "meal_date": "2026-12-15",
-                "customer_name": "Jeet Kundu",
+                "customer_name": "DemoAlpha Customer",
                 "slot": "noon",
                 "amount": "55",
                 "item_name": "ডিম ভাত",
@@ -414,13 +414,13 @@ def test_manager_save_and_confirm_trigger_sheet_push_when_enabled(tmp_path, monk
         assert "Synced to Google Sheet." in conf_resp.get_data(as_text=True)
 
     assert pushed == [
-        ("2026-12-15", "Jeet Kundu", "noon", 55.0, "ডিম ভাত"),
-        ("2026-12-15", "Jeet Kundu", "night", 45.0, "সবজি ভাত"),
+        ("2026-12-15", "DemoAlpha Customer", "noon", 55.0, "ডিম ভাত"),
+        ("2026-12-15", "DemoAlpha Customer", "night", 45.0, "সবজি ভাত"),
     ]
 
 
 def test_customer_ai_budget_recommendation_and_month_comparison(client):
-    assert _login(client, "jeet", "jeet123", "customer").status_code == 302
+    assert _login(client, "demoalpha", "demoalpha123", "customer").status_code == 302
 
     rec = client.post("/api/assistant", json={"message": "Suggest dinner under ₹50"})
     assert rec.status_code == 200
@@ -459,7 +459,7 @@ def test_manager_copilot_insights_logging_payments_and_menu(tmp_path, monkeypatc
     )
     with app.test_client() as test_client:
         # Customers cannot access Manager AI Copilot
-        assert _login(test_client, "jeet", "jeet123", "customer").status_code == 302
+        assert _login(test_client, "demoalpha", "demoalpha123", "customer").status_code == 302
         assert test_client.post("/api/manager/assistant", json={"message": "hi"}).status_code == 403
         test_client.post("/logout")
 
@@ -468,11 +468,11 @@ def test_manager_copilot_insights_logging_payments_and_menu(tmp_path, monkeypatc
         # Manager AI Copilot insights & natural-language meal log
         ins = test_client.post("/api/manager/assistant", json={"message": "Kitchen insights"})
         assert ins.status_code == 200
-        assert "5049.00" in ins.get_json()["reply"]
+        assert "1050.00" in ins.get_json()["reply"]
 
         log_resp = test_client.post(
             "/api/manager/assistant",
-            json={"message": "log Jeet night 55 ডিম ভাত"},
+            json={"message": "log Demoalpha night 55 ডিম ভাত"},
         )
         assert log_resp.status_code == 200
         log_data = log_resp.get_json()
@@ -480,11 +480,11 @@ def test_manager_copilot_insights_logging_payments_and_menu(tmp_path, monkeypatc
         assert "Synced to Google Sheet" in log_data["reply"]
         assert len(pushed) == 1
 
-        # Record a ₹500 payment for Jeet and add a new menu dish
+        # Record a ₹500 payment for Demoalpha and add a new menu dish
         pay_resp = test_client.post(
             "/manager/payments/save",
             data={
-                "customer_name": "Jeet Kundu",
+                "customer_name": "DemoAlpha Customer",
                 "amount": "500",
                 "payment_date": "2026-12-15",
                 "method": "UPI",
@@ -510,9 +510,9 @@ def test_manager_copilot_insights_logging_payments_and_menu(tmp_path, monkeypatc
         )
         assert "Connected to gemini-2.5-flash" in test_resp.get_data(as_text=True)
 
-        # Verify Jeet's customer dashboard reflects live paid & due balance
+        # Verify Demoalpha's customer dashboard reflects live paid & due balance
         test_client.post("/logout")
-        assert _login(test_client, "jeet", "jeet123", "customer").status_code == 302
+        assert _login(test_client, "demoalpha", "demoalpha123", "customer").status_code == 302
         cust_html = test_client.get("/customer/dashboard").get_data(as_text=True)
         assert "₹500.00" in cust_html
         assert "UPI" in cust_html
@@ -535,7 +535,7 @@ def test_auto_sync_if_stale_respects_ttl_and_handles_errors(tmp_path, monkeypatc
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
         )
         db.commit()
-        return {"entry_count": 108}
+        return {"entry_count": 20}
 
     monkeypatch.setattr(sheets_sync, "fetch_and_sync_from_gsheets", fake_fetch)
 

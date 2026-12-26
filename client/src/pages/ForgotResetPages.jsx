@@ -36,7 +36,7 @@ export function ForgotPasswordPage() {
         <form className="sr-stack" onSubmit={handleSubmit}>
           <label className="sr-field">
             Email Address
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@gmail.com" />
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.test" />
           </label>
           <button type="submit" className="sr-btn sr-btn-primary sr-btn-full" disabled={busy}>
             {busy && <span className="sr-spinner" />}

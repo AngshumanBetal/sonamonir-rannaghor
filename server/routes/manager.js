@@ -361,7 +361,14 @@ router.post('/api/manager/customers', requireRole('manager'), async (req, res, n
           return res.status(409).json({ error: `Email '${email}' is already registered.` });
         }
       }
-      const password = String(req.body?.password || 'sonamonir123').trim();
+      const production = req.app.locals.config.isProd;
+      if (production && await db.get("SELECT id FROM users WHERE role = 'customer' AND lower(full_name) = lower(?)", [fullName])) {
+        return res.status(409).json({ error: 'A customer with this name already exists; use a distinct account name.' });
+      }
+      const password = String(req.body?.password || (production ? '' : 'sonamonir123')).trim();
+      if (production && (password.length < 12 || /^(sonamonir|customer|password|manager)\d*$/i.test(password))) {
+        return res.status(400).json({ error: 'Set a unique customer password of at least 12 characters.' });
+      }
       await db.run(
         `INSERT INTO users (username, full_name, password_hash, role, email, phone, notes, opening_due, opening_advance, is_active)
          VALUES (?, ?, ?, 'customer', ?, ?, ?, ?, ?, 1)`,
@@ -951,6 +958,7 @@ router.get('/api/manager/export/xlsx', requireRole('manager'), async (req, res, 
 
 router.post('/api/manager/sync', requireRole('manager'), async (req, res, next) => {
   try {
+    if (req.app.locals.config.isProd) return res.status(403).json({ error: 'Sheet synchronization must be separately configured and tested before production use.' });
     const result = await fetchAndSyncFromGsheets(req.app.locals.db, req.app.locals.config.spreadsheetId);
     return res.json({
       ok: true,
@@ -965,6 +973,7 @@ router.post('/api/manager/sync', requireRole('manager'), async (req, res, next) 
 
 router.post('/api/manager/sync/retry', requireRole('manager'), async (req, res, next) => {
   try {
+    if (req.app.locals.config.isProd) return res.status(403).json({ error: 'Sheet synchronization must be separately configured and tested before production use.' });
     const result = await processRetryQueue(req.app.locals.db, req.app.locals.config.spreadsheetId);
     return res.json({ ok: true, message: `Processed ${result.processed} queued updates (${result.succeeded} succeeded, ${result.failed} failed).`, result });
   } catch (err) {
@@ -974,6 +983,7 @@ router.post('/api/manager/sync/retry', requireRole('manager'), async (req, res, 
 
 router.get('/api/manager/sync/reconcile', requireRole('manager'), async (req, res, next) => {
   try {
+    if (req.app.locals.config.isProd) return res.status(403).json({ error: 'Sheet synchronization must be separately configured and tested before production use.' });
     const report = await generateReconciliationReport(req.app.locals.db, req.app.locals.config.spreadsheetId);
     return res.json({ ok: true, report });
   } catch (err) {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
-import { DEFAULT_DB_PATH } from '../config.js';
+import { runMigrations } from '../db.js';
 import { createApp } from '../index.js';
 
 let tmpDir;
@@ -57,7 +57,7 @@ function makeClient() {
 before(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-node-test-'));
   tmpDbPath = path.join(tmpDir, 'test.db');
-  fs.copyFileSync(DEFAULT_DB_PATH, tmpDbPath);
+  // A fresh temporary database must be sufficient; no personal SQLite file is needed.
 
   const built = await createApp({
     databaseTarget: tmpDbPath,
@@ -102,14 +102,15 @@ test('healthz and public menu respond', async () => {
   assert.equal(m.json.menu.length, 6);
 });
 
-test('migration v3 preserves all existing rows', async () => {
+test('schema migration is repeatable and preserves synthetic rows', async () => {
   const db = app.locals.db;
+  await runMigrations(db, path.join(tmpDir, 'backups'));
   const users = await db.get('SELECT COUNT(*) AS cnt FROM users');
   const meals = await db.get('SELECT COUNT(*) AS cnt FROM meal_entries');
   const orders = await db.get('SELECT COUNT(*) AS cnt FROM meal_orders');
-  assert.equal(Number(users.cnt), 8);
-  assert.equal(Number(meals.cnt), 109);
-  assert.equal(Number(orders.cnt), 3);
+  assert.equal(Number(users.cnt), 7);
+  assert.equal(Number(meals.cnt), 20);
+  assert.equal(Number(orders.cnt), 0);
 });
 
 test('Werkzeug scrypt login, CSRF enforcement, and role authorization', async () => {
@@ -119,15 +120,15 @@ test('Werkzeug scrypt login, CSRF enforcement, and role authorization', async ()
   assert.ok(sess.json.csrfToken);
 
   // Missing CSRF should be rejected
-  const noCsrf = await c.post('/api/auth/login/customer', { username: 'jeet', password: 'jeet123' }, { skipCsrf: true });
+  const noCsrf = await c.post('/api/auth/login/customer', { username: 'demoalpha', password: 'demoalpha123' }, { skipCsrf: true });
   assert.equal(noCsrf.status, 403);
 
   // Wrong password rejected
-  const bad = await c.post('/api/auth/login/customer', { username: 'jeet', password: 'wrongpassword' });
+  const bad = await c.post('/api/auth/login/customer', { username: 'demoalpha', password: 'wrongpassword' });
   assert.equal(bad.status, 401);
 
   // Valid customer login
-  const ok = await c.post('/api/auth/login/customer', { username: 'jeet', password: 'jeet123' });
+  const ok = await c.post('/api/auth/login/customer', { username: 'demoalpha', password: 'demoalpha123' });
   assert.equal(ok.status, 200);
   assert.equal(ok.json.user.role, 'customer');
 
@@ -139,7 +140,7 @@ test('Werkzeug scrypt login, CSRF enforcement, and role authorization', async ()
 test('Customer dashboard includes default_slot, individual balance, AI current-month lead, and Bengali invoice PDF', async () => {
   const c = makeClient();
   await c.get('/api/auth/session');
-  const login = await c.post('/api/auth/login/customer', { username: 'jeet', password: 'jeet123' });
+  const login = await c.post('/api/auth/login/customer', { username: 'demoalpha', password: 'demoalpha123' });
   assert.equal(login.status, 200);
 
   const dash = await c.get('/api/customer/dashboard');
@@ -163,7 +164,7 @@ test('Customer dashboard includes default_slot, individual balance, AI current-m
 test('Full order, confirmed/delivered status (numeric fallback), payment verify, receipt PDF, and exports', async () => {
   const cust = makeClient();
   await cust.get('/api/auth/session');
-  assert.equal((await cust.post('/api/auth/login/customer', { username: 'jeet', password: 'jeet123' })).status, 200);
+  assert.equal((await cust.post('/api/auth/login/customer', { username: 'demoalpha', password: 'demoalpha123' })).status, 200);
 
   // Place order
   const ordRes = await cust.post('/api/customer/orders', {

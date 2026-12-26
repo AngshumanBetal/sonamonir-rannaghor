@@ -1,29 +1,20 @@
 services:
   - type: web
     name: sonamonir-rannaghor
-    runtime: python
+    runtime: node
     plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --preload --bind 0.0.0.0:$PORT --workers 1 --threads 4
-    healthCheckPath: /healthz
+    branch: main
+    buildCommand: npm ci --include=dev && npm --prefix client ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/healthz
     envVars:
-      - key: FLASK_ENV
+      - key: NODE_ENV
         value: production
-      - key: FLASK_SECRET_KEY
+      - key: NODE_VERSION
+        value: 24.24.0
+      - key: SESSION_SECRET
         generateValue: true
-      - key: SONAMONIR_SHEET_ID
-        sync: false
       - key: DATABASE_URL
         sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: GOOGLE_SERVICE_ACCOUNT_JSON
-        sync: false
-      - key: GOOGLE_OAUTH_CLIENT_ID
-        sync: false
-      - key: GOOGLE_OAUTH_CLIENT_SECRET
-        sync: false
-      - key: GMAIL_SENDER_EMAIL
-        sync: false
-      - key: GMAIL_APP_PASSWORD
+      - key: BOOTSTRAP_MANAGER_PASSWORD
         sync: false

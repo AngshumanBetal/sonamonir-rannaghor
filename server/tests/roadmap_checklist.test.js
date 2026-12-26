@@ -79,7 +79,7 @@ before(async () => {
     ['mgr_demo', 'Demo Manager', hashPassword('mgr123')]
   );
   await db.run(
-    "INSERT INTO menu_items (name, category, price, is_available) VALUES (?, ?, ?, 1)",
+    "INSERT INTO menu_items (name, category, price, is_available) VALUES (?, ?, ?, 1) ON CONFLICT(name) DO UPDATE SET price=excluded.price, category=excluded.category, is_available=1",
     ['সবজি ভাত', 'Lunch / Noon', 45]
   );
 

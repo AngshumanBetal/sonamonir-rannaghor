@@ -40,7 +40,7 @@ def test_passwords_are_hashed_in_shared_users_table(client):
     conn.close()
 
     users = {row["username"]: dict(row) for row in rows}
-    expected_customers = {"customer", "jeet", "partha", "pallav", "hemanta", "sayan"}
+    expected_customers = {"customer", "demoalpha", "demobeta", "demogamma", "demodelta", "demoepsilon"}
     assert set(users.keys()) == expected_customers | {"manager"}
     for uname in expected_customers:
         assert users[uname]["role"] == "customer"

@@ -1035,7 +1035,7 @@ export default function ManagerDashboard() {
 
               <div className="sr-stack" style={{ gap: 8 }}>
                 <div className="sr-small">Gmail SMTP: <strong>{data.gmail_configured ? `${data.gmail_sender} (${data.gmail_source})` : 'Not configured'}</strong></div>
-                <input type="email" value={gmailForm.gmail_sender_email} onChange={(e) => setGmailForm({ ...gmailForm, gmail_sender_email: e.target.value })} placeholder="sender@gmail.com" />
+                <input type="email" value={gmailForm.gmail_sender_email} onChange={(e) => setGmailForm({ ...gmailForm, gmail_sender_email: e.target.value })} placeholder="sender@example.test" />
                 <input type="password" value={gmailForm.gmail_app_password} onChange={(e) => setGmailForm({ ...gmailForm, gmail_app_password: e.target.value })} placeholder="16-char Google App Password" />
                 <div className="sr-actions-row">
                   <button type="button" className="sr-btn sr-btn-primary sr-btn-sm" onClick={() => runAction('gm-save', () => apiPost('/api/manager/settings/gmail', { action: 'save', ...gmailForm }))}>Save SMTP</button>
@@ -1102,7 +1102,7 @@ export default function ManagerDashboard() {
                             type="email"
                             value={emailDrafts[acc.username] ?? ''}
                             onChange={(e) => setEmailDrafts({ ...emailDrafts, [acc.username]: e.target.value })}
-                            placeholder="user@gmail.com"
+                            placeholder="user@example.test"
                             style={{ minHeight: 34 }}
                           />
                         </td>
@@ -1122,7 +1122,7 @@ export default function ManagerDashboard() {
           <FloatingAiAssistant
             endpoint="/api/manager/assistant"
             title="Manager Copilot"
-            greeting="Hi Manager! Ask for today's revenue, dues summary, or say 'Log ₹60 chicken noon for Jeet today' (I'll ask before saving)."
+            greeting="Hi Manager! Ask for today's revenue, dues summary, or say 'Log ₹60 chicken noon for DemoAlpha today' (I'll ask before saving)."
             placeholder="Ask revenue, dues, or log a meal..."
             onActionDone={() => loadDashboard(filters, false)}
             quickPrompts={["Today's summary", 'Who has dues?', 'Monthly profit']}

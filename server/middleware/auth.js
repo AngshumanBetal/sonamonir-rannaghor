@@ -120,7 +120,12 @@ export function createImageUpload(subdir) {
   return multer({
     storage,
     limits: { fileSize: 8 * 1024 * 1024 },
-    fileFilter: (_req, file, cb) => {
+    fileFilter: (req, file, cb) => {
+      if (req.app.locals.config.restrictUploads) {
+        const err = new Error('File attachments are unavailable on this free hosting plan. Submit the payment reference or other details without a file.');
+        err.status = 400;
+        return cb(err);
+      }
       const ext = path.extname(file.originalname || '').toLowerCase();
       if (['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) return cb(null, true);
       return cb(new Error('Only PNG, JPG, JPEG, or WEBP images are allowed.'));

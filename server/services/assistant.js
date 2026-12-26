@@ -532,7 +532,7 @@ function localManagerReply(message, context) {
     const lines = context.top_dishes.map((d) => `• ${d.item_name}: ${d.count} meals (${fmtInr(d.revenue)})`);
     return 'Most Popular Dishes:\n' + (lines.length ? lines.join('\n') : 'No dish data yet.');
   }
-  return `Kitchen Copilot ready! Billed: ${fmtInr(context.grand_total_billed)}, Due: ${fmtInr(context.total_due)}, Pending orders: ${context.pending_orders}.\nAsk about today's revenue, monthly profit, customer dues, partner settlements, or log a meal: 'log Jeet night 55 ডিম ভাত'.`;
+  return `Kitchen Copilot ready! Billed: ${fmtInr(context.grand_total_billed)}, Due: ${fmtInr(context.total_due)}, Pending orders: ${context.pending_orders}.\nAsk about today's revenue, monthly profit, customer dues, partner settlements, or log a meal: 'log DemoAlpha night 55 ডিম ভাত'.`;
 }
 
 export async function handlePublicAssistantMessage(db, message, menuItems, history = []) {

@@ -84,8 +84,8 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=is_prod,
         MAX_CONTENT_LENGTH=8 * 1024 * 1024,
-        SYNC_TO_SHEET_ON_EDIT=True,
-        AUTO_SYNC_FROM_SHEET=True,
+        SYNC_TO_SHEET_ON_EDIT=bool(os.environ.get("SONAMONIR_SHEET_ID")),
+        AUTO_SYNC_FROM_SHEET=bool(os.environ.get("SONAMONIR_SHEET_ID")),
         CSRF_ENABLED=True,
         ENABLE_RATE_LIMIT_IN_TESTS=False,
     )

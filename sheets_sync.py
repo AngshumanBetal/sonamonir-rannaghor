@@ -15,7 +15,7 @@ from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
-DEFAULT_SPREADSHEET_ID = "1h5aA2q0G2FCrcGvm6Ig60WV30XGFSrVLn1QilwV5lv8"
+DEFAULT_SPREADSHEET_ID = ""
 SHEET_URL_TEMPLATE = "https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit"
 SLOTS = ("morning", "noon", "night")
 
@@ -190,7 +190,7 @@ def parse_item_lists(item_rows: list[list]) -> list[str]:
 
 
 def make_customer_username(full_name: str, existing_usernames: set[str]) -> str:
-    """Derive a clean lowercase username like 'jeet' from 'Jeet Kundu'."""
+    """Derive a clean lowercase username like 'demoalpha' from 'DemoAlpha Customer'."""
     parts = re.findall(r"[a-z0-9]+", full_name.lower())
     base = parts[0] if parts else "customer"
     candidate = base

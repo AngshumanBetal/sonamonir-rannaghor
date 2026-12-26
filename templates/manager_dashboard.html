@@ -459,7 +459,7 @@
             </div>
             <form method="post" action="{{ url_for('manager.manager_save_gmail_smtp') }}" class="sr-stack">
               <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-              <input type="email" name="gmail_sender_email" value="{{ gmail_sender }}" placeholder="kitchen@gmail.com">
+              <input type="email" name="gmail_sender_email" value="{{ gmail_sender }}" placeholder="kitchen@example.test">
               <input type="password" name="gmail_app_password" placeholder="16-char Google App Password">
               <div class="sr-actions-row">
                 <button type="submit" name="action" value="save" class="sr-btn sr-btn-primary sr-btn-sm">Save SMTP</button>
@@ -535,7 +535,7 @@
                   <form method="post" action="{{ url_for('manager.manager_update_user_email') }}" style="display:flex;gap:6px;margin:0;">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="username" value="{{ acc.username }}">
-                    <input type="email" name="email" value="{{ acc.email|default('') }}" placeholder="gmail@gmail.com" style="min-height:34px;">
+                    <input type="email" name="email" value="{{ acc.email|default('') }}" placeholder="gmail@example.test" style="min-height:34px;">
                     <button type="submit" class="sr-btn sr-btn-outline sr-btn-sm">Save Gmail</button>
                   </form>
                 </td>
@@ -564,7 +564,7 @@
     <button type="button" class="sr-btn sr-btn-outline sr-btn-sm" onclick="askMgrAi('Suggest ways to reduce business expenses')">Cost Tips</button>
   </div>
   <div id="mgr-chat-log" class="sr-chat-log" style="margin:10px;">
-    <div class="sr-chat-msg sr-chat-bot">Hello {{ user.full_name }}! Ask about revenue, profit, dues, partner settlements, or say "Log Jeet Kundu noon Egg Curry 55".</div>
+    <div class="sr-chat-msg sr-chat-bot">Hello {{ user.full_name }}! Ask about revenue, profit, dues, partner settlements, or say "Log DemoAlpha Customer noon Egg Curry 55".</div>
   </div>
   <form onsubmit="sendMgrAi(event)" style="display:flex; gap:6px; padding:10px; border-top:1px solid var(--border);">
     <input id="mgr-ai-input" type="text" placeholder="Ask business question or log meal..." required>
