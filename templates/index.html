@@ -68,7 +68,7 @@
           <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
           <label class="sr-field">
             <span>Username or Email</span>
-            <input type="text" name="username" placeholder="e.g. customer or jeet" required autocomplete="username">
+            <input type="text" name="username" placeholder="e.g. customer or demoalpha" required autocomplete="username">
           </label>
           <label class="sr-field">
             <span>Password</span>
@@ -121,7 +121,7 @@
           </label>
           <label class="sr-field">
             <span>Gmail Address</span>
-            <input type="email" name="email" value="{{ reg_values.email|default('') }}" placeholder="ananya@gmail.com" required>
+            <input type="email" name="email" value="{{ reg_values.email|default('') }}" placeholder="ananya@example.test" required>
           </label>
           <label class="sr-field">
             <span>Password (min 6 chars)</span>
@@ -152,7 +152,7 @@
           </label>
           <label class="sr-field">
             <span>Linked Gmail</span>
-            <input type="email" name="email" value="{{ otp_email|default('') }}" placeholder="you@gmail.com" required>
+            <input type="email" name="email" value="{{ otp_email|default('') }}" placeholder="you@example.test" required>
           </label>
           <button type="submit" class="sr-btn sr-btn-outline sr-btn-full">Send 6-Digit OTP</button>
         </form>

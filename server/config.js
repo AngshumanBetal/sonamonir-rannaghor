@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 export const BASE_DIR = path.resolve(__dirname, '..');
 export const DEFAULT_DB_PATH = path.join(BASE_DIR, 'sonamonir_rannaghor.db');
 export const DEFAULT_SEED_PATH = path.join(BASE_DIR, 'seed_sheet_data.json');
-export const DEFAULT_SPREADSHEET_ID = '1h5aA2q0G2FCrcGvm6Ig60WV30XGFSrVLn1QilwV5lv8';
+export const DEFAULT_SPREADSHEET_ID = '';
 export const SHEET_URL_TEMPLATE = 'https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit';
 export const STATIC_DIR = path.join(BASE_DIR, 'static');
 export const FONTS_DIR = path.join(STATIC_DIR, 'fonts');
@@ -39,15 +39,29 @@ export function getAppConfig(overrides = {}) {
     process.env.RAILWAY_ENVIRONMENT ||
     process.env.NODE_ENV === 'production'
   );
+  const secretKey = process.env.SESSION_SECRET || process.env.FLASK_SECRET_KEY || '';
+  const databaseTarget = process.env.DATABASE_URL || process.env.DATABASE_PATH || DEFAULT_DB_PATH;
+  if (isProd && !overrides.testing) {
+    if (secretKey.length < 32 || secretKey === 'sonamonir-rannaghor-dev-secret-key') {
+      throw new Error('Production requires a unique SESSION_SECRET of at least 32 characters.');
+    }
+    if (!/^postgres(?:ql)?:\/\//i.test(databaseTarget)) {
+      throw new Error('Production requires a persistent PostgreSQL DATABASE_URL.');
+    }
+  }
   return {
     port: Number(process.env.PORT || 5000),
     isProd,
-    secretKey: process.env.SESSION_SECRET || process.env.FLASK_SECRET_KEY || 'sonamonir-rannaghor-dev-secret-key',
-    databaseTarget: process.env.DATABASE_URL || process.env.DATABASE_PATH || DEFAULT_DB_PATH,
-    spreadsheetId: process.env.SONAMONIR_SHEET_ID || DEFAULT_SPREADSHEET_ID,
-    seedDataPath: DEFAULT_SEED_PATH,
-    syncToSheetOnEdit: true,
-    autoSyncFromSheet: true,
+    host: isProd ? '0.0.0.0' : '127.0.0.1',
+    secretKey: secretKey || 'sonamonir-rannaghor-dev-secret-key',
+    databaseTarget,
+    spreadsheetId: process.env.SONAMONIR_SHEET_ID || (isProd ? '' : DEFAULT_SPREADSHEET_ID),
+    seedDataPath: isProd ? null : DEFAULT_SEED_PATH,
+    syncToSheetOnEdit: !isProd && Boolean(process.env.SONAMONIR_SHEET_ID),
+    autoSyncFromSheet: !isProd && Boolean(process.env.SONAMONIR_SHEET_ID),
+    bootstrapManagerPassword: process.env.BOOTSTRAP_MANAGER_PASSWORD || '',
+    bootstrapManagerName: process.env.BOOTSTRAP_MANAGER_NAME || 'Manager',
+    restrictUploads: isProd,
     csrfEnabled: true,
     testing: false,
     suppressRealEmails: process.env.SUPPRESS_REAL_EMAILS === '1',

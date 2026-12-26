@@ -395,6 +395,9 @@ router.get('/api/customer/payments/:paymentId/receipt.pdf', requireRole('custome
 router.post('/api/customer/profile/update', requireRole('customer'), avatarUpload.single('avatar'), async (req, res, next) => {
   try {
     const newName = String(req.body?.full_name || '').trim();
+    if (req.app.locals.config.isProd && newName !== req.currentUser.full_name) {
+      return res.status(400).json({ error: 'Contact the manager to change your billing name.' });
+    }
     const phone = String(req.body?.phone || '').trim().slice(0, 20);
     const email = normalizeEmail(req.body?.email);
     if (newName.length < 2 || newName.length > 80) {

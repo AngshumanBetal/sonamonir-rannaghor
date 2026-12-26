@@ -227,7 +227,7 @@ export default function LoginPage() {
             >
               <label className="sr-field">
                 Username or Gmail
-                <input type="text" required value={custUser} onChange={(e) => setCustUser(e.target.value)} placeholder="e.g. jeet" autoComplete="username" />
+                <input type="text" required value={custUser} onChange={(e) => setCustUser(e.target.value)} placeholder="e.g. demoalpha" autoComplete="username" />
               </label>
               <label className="sr-field">
                 Password
@@ -297,7 +297,7 @@ export default function LoginPage() {
               </div>
               <label className="sr-field">
                 Gmail Address (Optional)
-                <input type="email" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} placeholder="you@gmail.com" />
+                <input type="email" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} placeholder="you@example.test" />
               </label>
               <label className="sr-field">
                 Password (min 6 chars)
@@ -326,7 +326,7 @@ export default function LoginPage() {
               </label>
               <label className="sr-field">
                 Linked Gmail Address
-                <input type="email" required value={otpEmail} onChange={(e) => setOtpEmail(e.target.value)} placeholder="you@gmail.com" />
+                <input type="email" required value={otpEmail} onChange={(e) => setOtpEmail(e.target.value)} placeholder="you@example.test" />
               </label>
               <button type="button" className="sr-btn sr-btn-outline sr-btn-full" disabled={busy || !otpEmail} onClick={handleRequestOtp}>
                 {busy && <span className="sr-spinner" />}

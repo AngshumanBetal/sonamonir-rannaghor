@@ -28,7 +28,7 @@ def _login_manager(client, csrf_token=None):
     return client.post("/login/manager", data=data, follow_redirects=True)
 
 
-def _login_customer(client, username="jeet", password=None, csrf_token=None):
+def _login_customer(client, username="demoalpha", password=None, csrf_token=None):
     data = {"username": username, "password": password or f"{username}123"}
     if csrf_token:
         data["_csrf_token"] = csrf_token
@@ -82,11 +82,11 @@ def test_forgot_and_reset_password_and_logout_all_devices(tmp_path):
 
     # Link email & log in on two separate sessions
     _login_manager(c1)
-    c1.post("/manager/users/email", data={"username": "jeet", "email": "jeet@gmail.com"})
+    c1.post("/manager/users/email", data={"username": "demoalpha", "email": "demoalpha@example.test"})
     c1.post("/logout")
 
-    _login_customer(c1, "jeet")
-    _login_customer(c2, "jeet")
+    _login_customer(c1, "demoalpha")
+    _login_customer(c2, "demoalpha")
     assert c1.get("/customer/dashboard").status_code == 200
     assert c2.get("/customer/dashboard").status_code == 200
 
@@ -95,7 +95,7 @@ def test_forgot_and_reset_password_and_logout_all_devices(tmp_path):
     assert c2.get("/customer/dashboard", follow_redirects=False).status_code == 302
 
     # Forgot password creates token in DB
-    c1.post("/forgot-password", data={"email": "jeet@gmail.com"})
+    c1.post("/forgot-password", data={"email": "demoalpha@example.test"})
     db = DatabaseConnection(str(tmp_path / "platform_test.db"))
     token_row = db.execute(
         "SELECT id, token_hash FROM password_reset_tokens ORDER BY id DESC LIMIT 1"
@@ -108,7 +108,7 @@ def test_forgot_and_reset_password_and_logout_all_devices(tmp_path):
     import time
 
     db = DatabaseConnection(str(tmp_path / "platform_test.db"))
-    u = db.execute("SELECT id FROM users WHERE username = 'jeet'").fetchone()
+    u = db.execute("SELECT id FROM users WHERE username = 'demoalpha'").fetchone()
     raw_tok = "known-reset-token-123"
     db.execute(
         "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, 0, ?)",
@@ -119,25 +119,25 @@ def test_forgot_and_reset_password_and_logout_all_devices(tmp_path):
 
     res = c1.post(
         "/reset-password",
-        data={"email": "jeet@gmail.com", "token": raw_tok, "password": "newpass999"},
+        data={"email": "demoalpha@example.test", "token": raw_tok, "password": "newpass999"},
         follow_redirects=True,
     )
     assert res.status_code == 200
     assert b"Password updated" in res.data
 
     # New password works
-    logged = _login_customer(c1, "jeet", password="newpass999")
+    logged = _login_customer(c1, "demoalpha", password="newpass999")
     assert logged.status_code == 200
-    assert b"Jeet Kundu" in logged.data
+    assert b"DemoAlpha Customer" in logged.data
 
 
 def test_google_oauth_callback_signs_in_customer(tmp_path, monkeypatch):
     app = _make_app(tmp_path)
     client = app.test_client()
 
-    # Link Gmail to existing customer Jeet Kundu
+    # Link Gmail to existing customer DemoAlpha Customer
     _login_manager(client)
-    client.post("/manager/users/email", data={"username": "jeet", "email": "oauth.jeet@gmail.com"})
+    client.post("/manager/users/email", data={"username": "demoalpha", "email": "oauth.demoalpha@example.test"})
     client.post("/logout")
 
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", "client-id")
@@ -148,7 +148,7 @@ def test_google_oauth_callback_signs_in_customer(tmp_path, monkeypatch):
     monkeypatch.setattr(
         auth_mod,
         "exchange_code_for_userinfo",
-        lambda code, redirect_uri: {"email": "oauth.jeet@gmail.com", "email_verified": True, "name": "Jeet Kundu"},
+        lambda code, redirect_uri: {"email": "oauth.demoalpha@example.test", "email_verified": True, "name": "DemoAlpha Customer"},
     )
     start = client.get("/login/google")
     assert start.status_code == 302
@@ -158,7 +158,7 @@ def test_google_oauth_callback_signs_in_customer(tmp_path, monkeypatch):
 
     cb = client.get(f"/login/google/callback?code=abc&state={state}", follow_redirects=True)
     assert cb.status_code == 200
-    assert b"Jeet Kundu" in cb.data
+    assert b"DemoAlpha Customer" in cb.data
 
 
 def test_accounting_individual_due_advance_isolation(tmp_path):
@@ -197,7 +197,7 @@ def test_customer_payment_verification_rejection_reversal_and_receipt_isolation(
     mgr_client = app.test_client()
     other_client = app.test_client()
 
-    _login_customer(cust_client, "jeet")
+    _login_customer(cust_client, "demoalpha")
     # Customer submits UPI reference -> MUST stay pending & NOT reduce due
     cust_client.post(
         "/customer/payments/submit",
@@ -236,7 +236,7 @@ def test_customer_payment_verification_rejection_reversal_and_receipt_isolation(
     assert pdf_resp.status_code == 200
     assert pdf_resp.data.startswith(b"%PDF")
 
-    _login_customer(other_client, "partha")
+    _login_customer(other_client, "demobeta")
     assert other_client.get(f"/customer/payments/{pay['id']}/receipt.pdf").status_code == 403
     assert other_client.get("/manager/customers").status_code == 403
     assert other_client.get("/manager/expenses").status_code == 403
@@ -255,7 +255,7 @@ def test_meal_idempotency_cancellation_historical_pricing_and_order_delivery(tmp
     mgr = app.test_client()
     cust = app.test_client()
     _login_manager(mgr)
-    _login_customer(cust, "jeet")
+    _login_customer(cust, "demoalpha")
 
     # Add menu item at ₹60 and customer places order
     mgr.post("/manager/menu/add", data={"item_name": "Pabda Thali", "category": "Lunch / Noon", "price": "60"})
@@ -298,7 +298,7 @@ def test_meal_idempotency_cancellation_historical_pricing_and_order_delivery(tmp
 
     db = DatabaseConnection(str(tmp_path / "platform_test.db"))
     me = db.execute(
-        "SELECT id, amount FROM meal_entries WHERE meal_date = '2026-12-12' AND customer_name = 'Jeet Kundu' AND slot = 'noon'"
+        "SELECT id, amount FROM meal_entries WHERE meal_date = '2026-12-12' AND customer_name = 'DemoAlpha Customer' AND slot = 'noon'"
     ).fetchone()
     assert me is not None
     assert float(me["amount"]) == 120.0
@@ -309,7 +309,7 @@ def test_meal_idempotency_cancellation_historical_pricing_and_order_delivery(tmp
         "/manager/meals/save",
         data={
             "meal_date": "2026-12-13",
-            "customer_name": "Jeet Kundu",
+            "customer_name": "DemoAlpha Customer",
             "slot": "night",
             "amount": "55",
             "item_name": "Roti Curry",
@@ -320,7 +320,7 @@ def test_meal_idempotency_cancellation_historical_pricing_and_order_delivery(tmp
         "/manager/meals/save",
         data={
             "meal_date": "2026-12-13",
-            "customer_name": "Jeet Kundu",
+            "customer_name": "DemoAlpha Customer",
             "slot": "night",
             "amount": "99",
             "item_name": "Roti Curry",
@@ -412,7 +412,7 @@ def test_sheets_retry_queue_reconciliation_exports_and_pwa(tmp_path, monkeypatch
         "/manager/meals/save",
         data={
             "meal_date": "2026-12-14",
-            "customer_name": "Jeet Kundu",
+            "customer_name": "DemoAlpha Customer",
             "slot": "morning",
             "amount": "45",
             "item_name": "Luchi",
@@ -449,7 +449,7 @@ def test_sheets_retry_queue_reconciliation_exports_and_pwa(tmp_path, monkeypatch
     assert xlsx_r.status_code == 200
     assert xlsx_r.data[:2] == b"PK"
 
-    pdf_r = mgr.get("/manager/customer/Jeet%20Kundu/statement.pdf")
+    pdf_r = mgr.get("/manager/customer/DemoAlpha%20Customer/statement.pdf")
     assert pdf_r.status_code == 200
     assert pdf_r.data.startswith(b"%PDF")
 

@@ -412,7 +412,7 @@ def _try_parse_chat_order(message: str, menu_items: list[str]) -> dict | None:
 def parse_manager_log_command(
     message: str, customers: list[str], menu_items: list[str]
 ) -> dict | None:
-    """Parse direct manager log commands like 'log Jeet night 55 ডিম ভাত'."""
+    """Parse direct manager log commands like 'log Demoalpha night 55 ডিম ভাত'."""
     lower = message.lower().strip()
     if not any(lower.startswith(prefix) for prefix in ("log ", "add ", "record ", "save ")):
         return None
@@ -808,7 +808,7 @@ def _local_manager_reply(message: str, context: dict) -> str:
 
     return (
         f"Kitchen Copilot ready! Billed: {fmt_inr(context['grand_total_billed'])}, Due: {fmt_inr(context['total_due'])}, Pending orders: {context['pending_orders']}.\n"
-        "Ask about today's revenue, monthly profit, customer dues, partner settlements, or log a meal: 'log Jeet night 55 ডিম ভাত'."
+        "Ask about today's revenue, monthly profit, customer dues, partner settlements, or log a meal: 'log Demoalpha night 55 ডিম ভাত'."
     )
 
 

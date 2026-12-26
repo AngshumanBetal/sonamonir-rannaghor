@@ -34,7 +34,7 @@ def _login_manager(client):
 def test_gmail_otp_requires_smtp_config_and_assigned_email(client):
     resp = client.post(
         "/login/otp/request",
-        data={"expected_role": "customer", "email": "unknown@gmail.com"},
+        data={"expected_role": "customer", "email": "unknown@example.test"},
         follow_redirects=True,
     )
     assert resp.status_code == 401
@@ -48,32 +48,32 @@ def test_manager_links_gmail_and_saves_smtp_without_exposing_secret(client):
         "/manager/settings/gmail",
         data={
             "action": "save",
-            "gmail_sender_email": "kitchen.sender@gmail.com",
+            "gmail_sender_email": "kitchen.sender@example.test",
             "gmail_app_password": "abcd efgh ijkl mnop",
         },
         follow_redirects=True,
     )
     assert smtp_resp.status_code == 200
     html = smtp_resp.get_data(as_text=True)
-    assert "Configured (kitchen.sender@gmail.com)" in html
+    assert "Configured (kitchen.sender@example.test)" in html
     assert "abcdefghijklmnop" not in html
     assert "abcd efgh" not in html
 
     link_resp = client.post(
         "/manager/users/email",
-        data={"username": "jeet", "email": "jeet.kundu@gmail.com"},
+        data={"username": "demoalpha", "email": "demoalpha@example.test"},
         follow_redirects=True,
     )
     assert link_resp.status_code == 200
-    assert "Linked jeet.kundu@gmail.com" in link_resp.get_data(as_text=True)
+    assert "Linked demoalpha@example.test" in link_resp.get_data(as_text=True)
 
     # Duplicate email on another user is rejected
     dup_resp = client.post(
         "/manager/users/email",
-        data={"username": "partha", "email": "JEET.KUNDU@gmail.com"},
+        data={"username": "demobeta", "email": "demoalpha@example.test"},
         follow_redirects=True,
     )
-    assert "already assigned to jeet" in dup_resp.get_data(as_text=True)
+    assert "already assigned to demoalpha" in dup_resp.get_data(as_text=True)
 
 
 def test_full_gmail_otp_login_role_isolation_attempts_and_reuse(client, monkeypatch):
@@ -97,18 +97,18 @@ def test_full_gmail_otp_login_role_isolation_attempts_and_reuse(client, monkeypa
         "/manager/settings/gmail",
         data={
             "action": "save",
-            "gmail_sender_email": "kitchen@gmail.com",
+            "gmail_sender_email": "kitchen@example.test",
             "gmail_app_password": "abcd efgh ijkl mnop",
         },
     )
-    client.post("/manager/users/email", data={"username": "jeet", "email": "jeet@gmail.com"})
-    client.post("/manager/users/email", data={"username": "manager", "email": "mgr@gmail.com"})
+    client.post("/manager/users/email", data={"username": "demoalpha", "email": "demoalpha@example.test"})
+    client.post("/manager/users/email", data={"username": "manager", "email": "mgr@example.test"})
     client.post("/logout")
 
     # Customer Gmail cannot request Manager OTP
     cross_role = client.post(
         "/login/otp/request",
-        data={"expected_role": "manager", "email": "jeet@gmail.com"},
+        data={"expected_role": "manager", "email": "demoalpha@example.test"},
     )
     assert cross_role.status_code == 403
     assert len(sent_otps) == 0
@@ -116,7 +116,7 @@ def test_full_gmail_otp_login_role_isolation_attempts_and_reuse(client, monkeypa
     # Customer requests OTP cleanly
     req_resp = client.post(
         "/login/otp/request",
-        data={"expected_role": "customer", "email": "jeet@gmail.com"},
+        data={"expected_role": "customer", "email": "demoalpha@example.test"},
     )
     assert req_resp.status_code == 200
     assert len(sent_otps) == 1
@@ -126,32 +126,32 @@ def test_full_gmail_otp_login_role_isolation_attempts_and_reuse(client, monkeypa
     # Wrong OTP fails
     bad = client.post(
         "/login/otp/verify",
-        data={"expected_role": "customer", "email": "jeet@gmail.com", "otp_code": "000000" if otp_code != "000000" else "999999"},
+        data={"expected_role": "customer", "email": "demoalpha@example.test", "otp_code": "000000" if otp_code != "000000" else "999999"},
     )
     assert bad.status_code == 401
 
     # Valid OTP logs in to Customer Dashboard
     good = client.post(
         "/login/otp/verify",
-        data={"expected_role": "customer", "email": "jeet@gmail.com", "otp_code": otp_code},
+        data={"expected_role": "customer", "email": "demoalpha@example.test", "otp_code": otp_code},
         follow_redirects=False,
     )
     assert good.status_code == 302
     assert good.headers["Location"].endswith("/customer/dashboard")
-    assert "Jeet Kundu" in client.get("/customer/dashboard").get_data(as_text=True)
+    assert "DemoAlpha Customer" in client.get("/customer/dashboard").get_data(as_text=True)
     client.post("/logout")
 
     # Reusing same OTP fails
     reuse = client.post(
         "/login/otp/verify",
-        data={"expected_role": "customer", "email": "jeet@gmail.com", "otp_code": otp_code},
+        data={"expected_role": "customer", "email": "demoalpha@example.test", "otp_code": otp_code},
     )
     assert reuse.status_code == 401
 
     # Expired OTP fails
     client.post(
         "/login/otp/request",
-        data={"expected_role": "manager", "email": "mgr@gmail.com"},
+        data={"expected_role": "manager", "email": "mgr@example.test"},
     )
     mgr_otp = sent_otps[-1]["otp"]
     conn = sqlite3.connect(client.app.db_path)
@@ -160,7 +160,7 @@ def test_full_gmail_otp_login_role_isolation_attempts_and_reuse(client, monkeypa
     conn.close()
     exp = client.post(
         "/login/otp/verify",
-        data={"expected_role": "manager", "email": "mgr@gmail.com", "otp_code": mgr_otp},
+        data={"expected_role": "manager", "email": "mgr@example.test", "otp_code": mgr_otp},
     )
     assert exp.status_code == 401
     assert "expired" in exp.get_data(as_text=True).lower()
@@ -180,7 +180,7 @@ def test_customer_self_registration_and_gmail_otp_login(client, monkeypatch):
         data={
             "full_name": "Rohan Sen",
             "username": "rohan",
-            "email": "rohan.sen@gmail.com",
+            "email": "rohan.sen@example.test",
             "password": "secret123",
             "role": "manager",
         },
@@ -201,7 +201,7 @@ def test_customer_self_registration_and_gmail_otp_login(client, monkeypatch):
     assert row is not None
     assert row["role"] == "customer"
     assert row["password_hash"] != "secret123"
-    assert row["email"] == "rohan.sen@gmail.com"
+    assert row["email"] == "rohan.sen@example.test"
     client.post("/logout")
 
     # Duplicate username or email rejected with 409
@@ -210,7 +210,7 @@ def test_customer_self_registration_and_gmail_otp_login(client, monkeypatch):
         data={
             "full_name": "Another",
             "username": "rohan",
-            "email": "other@gmail.com",
+            "email": "other@example.test",
             "password": "secret123",
         },
     )
@@ -220,7 +220,7 @@ def test_customer_self_registration_and_gmail_otp_login(client, monkeypatch):
         data={
             "full_name": "Another",
             "username": "rohan2",
-            "email": "ROHAN.SEN@gmail.com",
+            "email": "ROHAN.SEN@example.test",
             "password": "secret123",
         },
     )
@@ -232,19 +232,19 @@ def test_customer_self_registration_and_gmail_otp_login(client, monkeypatch):
         "/manager/settings/gmail",
         data={
             "action": "save",
-            "gmail_sender_email": "kitchen@gmail.com",
+            "gmail_sender_email": "kitchen@example.test",
             "gmail_app_password": "abcd efgh ijkl mnop",
         },
     )
     mgr_html = client.get("/manager/dashboard").get_data(as_text=True)
     assert "Rohan Sen" in mgr_html
-    assert "rohan.sen@gmail.com" in mgr_html
+    assert "rohan.sen@example.test" in mgr_html
     client.post("/logout")
 
     # Newly registered customer can immediately use Gmail OTP login
     req_resp = client.post(
         "/login/otp/request",
-        data={"expected_role": "customer", "email": "rohan.sen@gmail.com"},
+        data={"expected_role": "customer", "email": "rohan.sen@example.test"},
     )
     assert req_resp.status_code == 200
     assert len(sent_otps) == 1
@@ -252,7 +252,7 @@ def test_customer_self_registration_and_gmail_otp_login(client, monkeypatch):
         "/login/otp/verify",
         data={
             "expected_role": "customer",
-            "email": "rohan.sen@gmail.com",
+            "email": "rohan.sen@example.test",
             "otp_code": sent_otps[0][1],
         },
         follow_redirects=False,

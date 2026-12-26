@@ -44,7 +44,7 @@ function toPgPlaceholders(sql) {
  */
 export function createDatabase(target = DEFAULT_DB_PATH) {
   if (isPostgresDsn(target)) {
-    const pool = new Pool({ connectionString: target, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false } });
+    const pool = new Pool({ connectionString: target, ssl: process.env.PGSSLMODE === 'disable' && process.env.NODE_ENV !== 'production' && !process.env.RENDER ? false : { rejectUnauthorized: true } });
     return {
       dialect: 'postgres',
       target,
@@ -496,6 +496,21 @@ export async function runMigrations(db, backupDir = BACKUPS_DIR) {
 }
 
 export async function seedDefaults(db, config, seedFromSnapshotFn) {
+  // Public deployment must never create demo users or ingest the local snapshot.
+  if (config.isProd) {
+    const manager = await db.get("SELECT id FROM users WHERE username = 'manager' AND role = 'manager' AND is_active = 1");
+    if (!manager) {
+      const password = config.bootstrapManagerPassword;
+      if (typeof password !== 'string' || password.length < 16 || /^(manager|password|customer)\d*$/i.test(password)) {
+        throw new Error('First production launch requires a unique BOOTSTRAP_MANAGER_PASSWORD (at least 16 characters).');
+      }
+      await db.run(
+        "INSERT INTO users (username, full_name, password_hash, role, is_active) VALUES ('manager', ?, ?, 'manager', 1)",
+        [config.bootstrapManagerName, hashPassword(password)]
+      );
+    }
+    return;
+  }
   const demoUsers = [
     ['customer', 'Asha Rahman', config.demoCustomerPassword, 'customer'],
     ['manager', 'Karim Uddin', config.demoManagerPassword, 'manager'],

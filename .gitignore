@@ -15,3 +15,6 @@ client/dist/
 *.sqlite3
 *.sqlite-wal
 *.sqlite-shm
+
+# Keep the placeholder configuration tracked; never commit real secrets.
+!.env.example

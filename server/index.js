@@ -41,6 +41,9 @@ export async function createApp(overrides = {}) {
     })
   );
 
+  if (config.restrictUploads) {
+    app.use('/static/uploads', (_req, res) => res.sendStatus(404));
+  }
   app.use('/static', express.static(STATIC_DIR));
   app.get('/manifest.json', (_req, res) => {
     res.type('application/manifest+json').sendFile(path.join(STATIC_DIR, 'manifest.json'));
@@ -84,8 +87,8 @@ export async function createApp(overrides = {}) {
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   createApp()
     .then(({ app, config }) => {
-      app.listen(config.port, '127.0.0.1', () => {
-        console.log(`Sonamonir Rannaghor Node.js server running at http://127.0.0.1:${config.port}`);
+      app.listen(config.port, config.host, () => {
+        console.log(`Sonamonir Rannaghor Node.js server running at http://${config.host}:${config.port}`);
       });
     })
     .catch((err) => {
