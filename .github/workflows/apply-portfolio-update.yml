@@ -1,0 +1,42 @@
+name: Apply verified portfolio update
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Validate and publish the verified synthetic-data changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main react-node
+          test "$(git rev-parse origin/react-node)" = bc61c71fd11a516dce903405a4b091f124e71aa2
+          git diff --quiet 5ff1024f4075613a4967047921e30e44e32b3aab origin/main -- . ':(exclude)public-update.zip' ':(exclude).github/workflows/apply-portfolio-update.yml'
+          git show origin/main:public-update.zip > /tmp/public-update.zip
+          echo 'a2605071fd87f995eb241990bd6956ed1d2c9a0e21c4bf3bd3d38218d47650f4  /tmp/public-update.zip' | sha256sum --check
+          python3 - <<'PY'
+          import zipfile, pathlib
+          allowed = {'.env.example','.gitignore','README.md','app.py','assistant.py','client/src/pages/ForgotResetPages.jsx','client/src/pages/LoginPage.jsx','client/src/pages/ManagerDashboard.jsx','render.yaml','seed_sheet_data.json','server/config.js','server/db.js','server/index.js','server/middleware/auth.js','server/routes/auth.js','server/routes/customer.js','server/routes/manager.js','server/services/assistant.js','server/tests/migration.test.js','server/tests/production-release.test.js','server/tests/roadmap_checklist.test.js','sheets_sync.py','templates/forgot_password.html','templates/index.html','templates/manager_customers.html','templates/manager_dashboard.html','tests/test_auth.py','tests/test_khata.py','tests/test_otp.py','tests/test_platform.py'}
+          with zipfile.ZipFile('/tmp/public-update.zip') as z:
+            assert len(z.namelist()) == len(allowed) and set(z.namelist()) == allowed
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c publish-main origin/main
+          unzip -q -o /tmp/public-update.zip
+          git rm public-update.zip
+          git add -A
+          git diff --cached --check
+          git commit -m 'Sanitize demo data, harden deployment, and refresh portfolio README'
+          git switch -c publish-react origin/react-node
+          unzip -q -o /tmp/public-update.zip
+          git add -A
+          git diff --cached --check
+          git commit -m 'Sanitize demo data, harden deployment, and refresh portfolio README'
+          git push --atomic origin publish-main:main publish-react:react-node
