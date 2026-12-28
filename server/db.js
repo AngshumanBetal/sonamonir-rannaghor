@@ -513,7 +513,7 @@ export async function seedDefaults(db, config, seedFromSnapshotFn) {
   }
   const demoUsers = [
     ['customer', 'Asha Rahman', config.demoCustomerPassword, 'customer'],
-    ['manager', 'Karim Uddin', config.demoManagerPassword, 'manager'],
+    ['manager', 'Angshuman Betal', config.demoManagerPassword, 'manager'],
   ];
   for (const [username, fullName, rawPassword, role] of demoUsers) {
     const existing = await db.get('SELECT id FROM users WHERE username = ?', [username]);
